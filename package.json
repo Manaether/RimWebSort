@@ -4,13 +4,22 @@
   "private": true,
   "description": "Local web-based RimWorld mod manager replacing RimSort",
   "type": "module",
+  "imports": {
+    "#shared": {
+      "types": "./shared/index.ts",
+      "development": "./shared/index.ts",
+      "default": "./dist/shared/index.js"
+    },
+    "#manifest": "./package.json"
+  },
   "scripts": {
-    "dev": "concurrently -k -n SERVER,CLIENT -c cyan,amber \"tsx watch server/src/index.ts\" \"vite --host 127.0.0.1 --port 5173\"",
+    "install:todds": "node server/scripts/install-todds.mjs",
+    "dev": "concurrently -k -n SERVER,CLIENT -c cyan,amber \"tsx watch --conditions=development server/src/index.ts --dev\" \"vite --configLoader runner --host 127.0.0.1 --port 5173\"",
     "build": "npm.cmd run build:client && npm.cmd run build:server",
-    "build:client": "vite build",
+    "build:client": "vite build --configLoader runner",
     "build:server": "tsc -p server/tsconfig.json",
-    "start": "node dist/server/index.js",
-    "test": "vitest run",
+    "start": "node dist/server/src/index.js",
+    "test": "vitest run --configLoader runner",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit"
   },
   "dependencies": {

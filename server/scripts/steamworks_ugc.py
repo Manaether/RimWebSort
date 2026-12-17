@@ -10,6 +10,26 @@ import time
 PREFIX = "RIMWEBSORT_JSON:"
 
 
+# Steamworks SDK isteamremotestorage.h, RemoteStorage[Un]SubscribePublishedFileResult_t.
+CALLBACK_IDS = {"subscribe": 1313, "unsubscribe": 1315}
+RESULT_OK = 1
+
+
+class PublishedFileResult(ctypes.Structure):
+    _fields_ = [("result", ctypes.c_int32), ("file_id", ctypes.c_uint64)]
+
+
+def action_succeeded(get_result, utils, handle, action, workshop_id):
+    response = PublishedFileResult()
+    failed = ctypes.c_bool(False)
+    received = get_result(
+        utils, handle, ctypes.byref(response), ctypes.sizeof(response),
+        CALLBACK_IDS[action], ctypes.byref(failed),
+    )
+    return bool(received and not failed.value and response.result == RESULT_OK
+                and response.file_id == int(workshop_id))
+
+
 def emit(payload: dict) -> None:
     sys.stdout.write(f"\n{PREFIX}{json.dumps(payload)}\n")
     sys.stdout.flush()
@@ -22,8 +42,9 @@ def find_latest_symbol(dll_bytes: bytes, pattern: bytes) -> str | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="RimWebSort Steamworks UGC helper")
+    parser.add_argument("--app-id", required=True)
     parser.add_argument("--dll", required=True, help="Path to steam_api64.dll")
-    parser.add_argument("--action", required=True, choices=["status", "subscribe", "unsubscribe"])
+    parser.add_argument("--action", required=True, choices=["status", *CALLBACK_IDS])
     parser.add_argument("--ids", default="", help="Comma-separated Workshop IDs")
     parser.add_argument("--timeout", type=float, default=12.0, help="Seconds to wait for Steam callbacks")
     args = parser.parse_args()
@@ -32,8 +53,8 @@ def main() -> int:
         emit({"ok": False, "error": f"steam_api64.dll not found at {args.dll}"})
         return 0
 
-    os.environ["SteamAppId"] = "294100"
-    os.environ["SteamGameId"] = "294100"
+    os.environ["SteamAppId"] = args.app_id
+    os.environ["SteamGameId"] = args.app_id
 
     try:
         with open(args.dll, "rb") as f:
@@ -118,6 +139,13 @@ def main() -> int:
         is_completed.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_bool)]
         is_completed.restype = ctypes.c_bool
 
+        get_result = lib.SteamAPI_ISteamUtils_GetAPICallResult
+        get_result.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int,
+            ctypes.c_int, ctypes.POINTER(ctypes.c_bool),
+        ]
+        get_result.restype = ctypes.c_bool
+
         pending: dict[str, int] = {}
         results_map: dict[str, dict] = {}
         for ws_id in raw_ids:
@@ -140,7 +168,9 @@ def main() -> int:
                 failed = ctypes.c_bool(False)
                 completed = bool(is_completed(utils, handle, ctypes.byref(failed)))
                 if completed:
-                    is_failed = bool(failed.value)
+                    is_failed = failed.value or not action_succeeded(
+                        get_result, utils, handle, args.action, ws_id
+                    )
                     results_map[ws_id] = {
                         "workshopId": ws_id,
                         "ok": not is_failed,

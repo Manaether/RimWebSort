@@ -1,3 +1,4 @@
+import { makeSteamSearchUrl } from '#shared';
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Layers } from 'lucide-react';
 import { api } from '../../api';
@@ -137,7 +138,7 @@ export const SavesModal: React.FC<SavesModalProps> = ({
                           <div className="font-mono text-[10px] truncate">{m.id}</div>
                         </div>
                         <a
-                          href={`https://steamcommunity.com/workshop/browse/?appid=294100&searchtext=${encodeURIComponent(m.name)}`}
+                          href={makeSteamSearchUrl(m.name)}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold shrink-0"

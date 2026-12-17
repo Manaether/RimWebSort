@@ -1,3 +1,4 @@
+import { CORE_ID } from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -46,7 +47,7 @@ export function parseModsConfigXmlContent(xmlRaw: string): ModsConfigData {
 
 export function readModsConfig(configPath: string): ModsConfigData {
   if (!configPath || !fs.existsSync(configPath)) {
-    return { version: '', activeMods: ['ludeon.rimworld'], knownExpansions: [] };
+    return { version: '', activeMods: [CORE_ID], knownExpansions: [] };
   }
   const raw = fs.readFileSync(configPath, 'utf8');
   return parseModsConfigXmlContent(raw);

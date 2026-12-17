@@ -57,7 +57,11 @@ export const ModRow: React.FC<ModRowProps> = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: idLower, disabled: !sortable });
+  } = useSortable({
+    id: idLower,
+    data: { inactive: !sortable },
+    disabled: { droppable: !sortable },
+  });
 
   const isOutdated = versionStatus === 'outdated';
   const style: React.CSSProperties = {
@@ -82,23 +86,28 @@ export const ModRow: React.FC<ModRowProps> = ({
   return (
     <div
       ref={setNodeRef}
+      {...(!sortable ? attributes : {})}
+      {...listeners}
       style={style}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className="h-[34px] px-2 flex items-center gap-1.5 border-b text-xs select-none cursor-pointer hover:bg-white/[0.03]"
+      className="h-[34px] px-2 flex items-center gap-1.5 border-b text-xs select-none hover:bg-white/[0.03] cursor-grab active:cursor-grabbing"
     >
-      {sortable && (
+      {sortable ? (
         <button
           type="button"
           {...attributes}
-          {...listeners}
           onClick={(e) => e.stopPropagation()}
-          className="cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 rounded hover:bg-white/10 shrink-0"
+          className="touch-none cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 rounded hover:bg-white/10 shrink-0"
           style={{ color: 'var(--text-muted)' }}
-          title="Drag to reorder"
+          title="Drag to reorder or move to Inactive to disable"
         >
           <GripVertical className="w-3.5 h-3.5" />
         </button>
+      ) : (
+        <span className="touch-none shrink-0" title="Drag to activate" style={{ color: 'var(--text-muted)' }}>
+          <GripVertical className="w-3.5 h-3.5" />
+        </span>
       )}
 
       {index !== undefined && (

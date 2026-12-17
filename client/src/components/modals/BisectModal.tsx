@@ -1,7 +1,7 @@
 import React from 'react';
 import { Binary, CheckCircle2, Play, RotateCcw, XCircle } from 'lucide-react';
 import { api } from '../../api';
-import type { BisectSession, ModRecord } from '../../types';
+import type { BisectOutcome, BisectSession, ModRecord } from '../../types';
 import { ModalShell } from './ModalShell';
 
 interface BisectModalProps {
@@ -27,7 +27,7 @@ export const BisectModal: React.FC<BisectModalProps> = ({
     await onApplyBatch(session.currentBatchIds, false);
   };
 
-  const handleStep = async (outcome: 'broken' | 'works') => {
+  const handleStep = async (outcome: BisectOutcome) => {
     const next = await api.stepBisect(outcome);
     onUpdateBisect(next);
     await onApplyBatch(next.currentBatchIds, false);

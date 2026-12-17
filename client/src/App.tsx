@@ -1,3 +1,4 @@
+import { TexturesModal } from './components/modals/TexturesModal';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useModManager } from './hooks/useModManager';
@@ -17,6 +18,7 @@ import { SettingsModal } from './components/modals/SettingsModal';
 type ActiveModal =
   | null
   | { kind: 'issues'; filter?: string }
+  | { kind: 'textures' }
   | { kind: 'sort' }
   | { kind: 'save' }
   | { kind: 'modlists' }
@@ -140,6 +142,7 @@ export const App: React.FC = () => {
         onOpenSaves={() => setModal({ kind: 'saves' })}
         onOpenRules={() => setModal({ kind: 'rules' })}
         onOpenLogs={() => setModal({ kind: 'logs' })}
+        onOpenTextures={() => setModal({ kind: 'textures' })}
         onOpenBisect={() => setModal({ kind: 'bisect' })}
         onOpenSettings={() => setModal({ kind: 'settings' })}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -271,6 +274,16 @@ export const App: React.FC = () => {
       {modal?.kind === 'logs' && (
         <LogViewerModal
           onInspectMod={mgr.setInspectedId}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal?.kind === 'textures' && (
+        <TexturesModal
+          mods={mgr.mods}
+          activeIds={mgr.activeIds}
+          catalog={mgr.catalogById}
+          onRefresh={mgr.refreshAll}
           onClose={() => setModal(null)}
         />
       )}

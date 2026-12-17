@@ -1,8 +1,20 @@
 import type {
   AppSettings,
+  TextureOverview,
+  TextureAction,
+  TextureProgress,
+  FolderKind,
+  BisectOutcome,
   BackupEntry,
   BisectSession,
   BootstrapResponse,
+  RefreshResponse,
+  SteamUgcRequest,
+  SteamUgcResponse,
+  SteamUgcItemResult,
+  DeleteModRequest,
+  SortOption,
+  ExportFormat,
   DiagnosticsResult,
   ModListEntry,
   ModsConfigData,
@@ -13,27 +25,46 @@ import type {
   UserRulesFile,
 } from './types';
 
+export class ApiError extends Error {
+  constructor(message: string, readonly results: SteamUgcItemResult[] = []) {
+    super(message);
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
   });
   if (!res.ok) {
+    let results: SteamUgcItemResult[] = [];
     let msg = `HTTP ${res.status}`;
     try {
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; results?: SteamUgcItemResult[] };
+      if (Array.isArray(data.results)) results = data.results;
       if (data.error) msg = data.error;
     } catch {
       // ignore parse failure
     }
-    throw new Error(msg);
+    throw new ApiError(msg, results);
   }
   return (await res.json()) as T;
 }
 
 export const api = {
+  scanTextures: (modKeys: string[], signal: AbortSignal) =>
+    request<TextureOverview>('/api/textures/scan', {
+      method: 'POST', body: JSON.stringify({ modKeys }), signal,
+    }),
+  processTextures: (action: TextureAction, modKeys: string[]) =>
+    request<TextureProgress>('/api/textures/job', {
+      method: 'POST', body: JSON.stringify({ action, modKeys }),
+    }),
+  textureProgress: () => request<TextureProgress | null>('/api/textures/job'),
+  cancelTextures: () => request<TextureProgress | null>('/api/textures/cancel', { method: 'POST' }),
+
   bootstrap: () => request<BootstrapResponse>('/api/bootstrap'),
-  refresh: () => request<BootstrapResponse>('/api/refresh', { method: 'POST' }),
+  refresh: () => request<RefreshResponse>('/api/refresh', { method: 'POST' }),
   previewUrl: (modKey: string) => `/api/preview/${encodeURIComponent(modKey)}`,
 
   diagnostics: (activeIds: string[]) =>
@@ -42,7 +73,7 @@ export const api = {
       body: JSON.stringify({ activeIds }),
     }),
 
-  sortPreview: (activeIds: string[], tieBreaker?: 'preserveOrder' | 'alphabetical') =>
+  sortPreview: (activeIds: string[], tieBreaker?: SortOption) =>
     request<SortPreviewResult>('/api/sort/preview', {
       method: 'POST',
       body: JSON.stringify({ activeIds, tieBreaker }),
@@ -85,7 +116,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ name, xml }),
     }),
-  exportModList: (format: 'xml' | 'markdown' | 'text' | 'workshopIds', activeMods: string[], name?: string) =>
+  exportModList: (format: ExportFormat, activeMods: string[], name?: string) =>
     request<{ content: string; mime: string }>('/api/modlists/export', {
       method: 'POST',
       body: JSON.stringify({ format, activeMods, name }),
@@ -97,13 +128,16 @@ export const api = {
 
   saveUserRules: (rules: UserRulesFile) =>
     request<UserRulesFile>('/api/user-rules', { method: 'PUT', body: JSON.stringify(rules) }),
-  saveModMeta: (meta: Record<string, ModUserMeta>) =>
-    request<Record<string, ModUserMeta>>('/api/mod-meta', {
+  saveModMeta: (meta: Record<string, ModUserMeta>) => {
+    const body = JSON.stringify(meta);
+    return request<Record<string, ModUserMeta>>('/api/mod-meta', {
       method: 'PUT',
-      body: JSON.stringify(meta),
-    }),
+      body,
+      keepalive: new Blob([body]).size < 64 * 1024,
+    });
+  },
 
-  openFolder: (kind: 'mod' | 'config' | 'saves' | 'localMods' | 'workshop', modKey?: string) =>
+  openFolder: (kind: FolderKind, modKey?: string) =>
     request<{ ok: boolean }>('/api/actions/open-folder', {
       method: 'POST',
       body: JSON.stringify({ kind, modKey }),
@@ -118,32 +152,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ modKey }),
     }),
-  deleteLocalMod: (folderName: string) =>
-    request<{ ok: boolean }>(`/api/actions/local-mod/${encodeURIComponent(folderName)}`, {
-      method: 'DELETE',
-    }),
-  deleteMod: (payload: {
-    source: 'local' | 'workshop';
-    folderName: string;
-    openSteamPage?: boolean;
-    skipRescan?: boolean;
-  }) =>
-    request<{ ok: boolean; deletedPath: string; openedSteam: boolean }>('/api/actions/delete-mod', {
+  deleteMod: (payload: DeleteModRequest) =>
+    request<{ ok: boolean; deletedPath: string }>('/api/actions/delete-mod', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  steamUgc: (payload: {
-    action: 'unsubscribe' | 'subscribe';
-    workshopIds: string[];
-    deleteLocalFolder?: boolean;
-    skipRescan?: boolean;
-  }) =>
-    request<{
-      ok: boolean;
-      action: 'unsubscribe' | 'subscribe';
-      results: Array<{ workshopId: string; ok: boolean; failed: boolean; timedOut: boolean }>;
-      deletedFolders: string[];
-    }>('/api/actions/steam-ugc', {
+  steamUgc: (payload: SteamUgcRequest) =>
+    request<SteamUgcResponse>('/api/actions/steam-ugc', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -157,7 +172,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ activeIds, pinnedIds }),
     }),
-  stepBisect: (outcome: 'broken' | 'works') =>
+  stepBisect: (outcome: BisectOutcome) =>
     request<BisectSession>('/api/bisect/step', {
       method: 'POST',
       body: JSON.stringify({ outcome }),

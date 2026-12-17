@@ -1,8 +1,11 @@
+import { LAUNCH_MODES, STEAM_APP_ID, type LaunchMode } from '#shared';
 import React, { useState } from 'react';
 import { FolderOpen, Save } from 'lucide-react';
 import { api } from '../../api';
 import type { AppSettings } from '../../types';
 import { ModalShell } from './ModalShell';
+
+const launchLabels: Record<LaunchMode, string> = { steam: 'Steam Protocol', exe: 'RimWorldWin64.exe' };
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -59,7 +62,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSaved,
           onChange={(v) => setForm({ ...form, rimWorldPath: v })}
         />
         <Field
-          label="Steam Workshop Content (294100)"
+          label={`Steam Workshop Content (${STEAM_APP_ID})`}
           value={form.workshopPath}
           onChange={(v) => setForm({ ...form, workshopPath: v })}
         />
@@ -103,12 +106,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSaved,
             <span style={{ color: 'var(--text-secondary)' }}>Launch via:</span>
             <select
               value={form.launchMode}
-              onChange={(e) => setForm({ ...form, launchMode: e.target.value as 'steam' | 'exe' })}
+              onChange={(e) => setForm({ ...form, launchMode: e.target.value as LaunchMode })}
               className="px-2 py-1 rounded border"
               style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
             >
-              <option value="steam">Steam Protocol</option>
-              <option value="exe">RimWorldWin64.exe</option>
+              {LAUNCH_MODES.map(mode => <option key={mode} value={mode}>{launchLabels[mode]}</option>)}
             </select>
           </div>
         </div>

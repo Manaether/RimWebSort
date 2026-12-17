@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runDiagnostics } from '../engine/diagnostics.js';
+import { sortLoadOrder } from '../engine/sorter.js';
+import { startBisectSession } from '../engine/bisect.js';
 import { loadRimSortDbs } from '../parsers/rimsortDbLoader.js';
 import type { ModRecord, RimSortDbs, UserRulesFile } from '../types.js';
 
@@ -73,6 +75,50 @@ function emptyDbs(): RimSortDbs {
 }
 
 describe('diagnostics', () => {
+  it('follows Steam-only transitive dependencies for activation, sorting and bisection', () => {
+    const rimSortDbs = emptyDbs();
+    rimSortDbs.steamByWorkshopId = {
+      '2': { workshopId: '2', dependencies: [{ workshopId: '3', name: 'C', url: '' }] },
+      '3': { workshopId: '3', packageIdLower: 'c', dependencies: [] },
+    };
+    const params = {
+      catalogById: {
+        a: makeMod({ packageId: 'a', name: 'A', dependencies: [{ packageId: 'b', packageIdLower: 'b' }] }),
+        b: makeMod({ packageId: 'b', name: 'B', workshopId: '2' }),
+        c: makeMod({ packageId: 'c', name: 'C', workshopId: '3' }),
+      },
+      rimSortDbs,
+      gameMajorMinor: '1.7',
+      userRules: { rules: {}, ignoredMods: [] },
+    };
+    const diagnostics = runDiagnostics({ ...params, activeIds: ['a'] });
+    expect(diagnostics.transitiveInactiveDeps).toEqual(['b', 'c']);
+    const session = startBisectSession({ ...params, activeIds: ['a', 'b', 'c'], pinnedIds: [] });
+    expect(session.currentBatchIds).toEqual(['c', 'b', 'a']);
+  });
+
+  it('applies the same pre-Core exception in diagnostics and sorting, preserving local overrides', () => {
+    const core = 'ludeon.rimworld';
+    const harmony = 'brrainz.harmony';
+    const params = {
+      catalogById: {
+        [core]: makeMod({ packageId: core, name: 'Core', source: 'official' }),
+        [harmony]: makeMod({ packageId: harmony, name: 'Harmony', loadAfter: [core] }),
+      },
+      rimSortDbs: emptyDbs(),
+      gameMajorMinor: '1.7',
+      userRules: { rules: {}, ignoredMods: [] },
+    };
+    const { sortedIds } = sortLoadOrder({ ...params, activeIds: [core, harmony], tieBreaker: 'preserveOrder' });
+    expect(sortedIds).toEqual([harmony, core]);
+    expect(runDiagnostics({ ...params, activeIds: sortedIds }).counts.loadOrder).toBe(0);
+    const userRules = { rules: { [harmony]: { loadAfter: [core] } }, ignoredMods: [] };
+    expect(runDiagnostics({ ...params, activeIds: sortedIds, userRules }).counts.loadOrder).toBe(1);
+    const overridden = sortLoadOrder({ ...params, userRules, activeIds: sortedIds, tieBreaker: 'preserveOrder' });
+    expect(overridden.cycles).toEqual([]);
+    expect(overridden.sortedIds).toEqual([core, harmony]);
+  });
+
   it('flags missing dependencies with SteamDB URL resolution, inactive transitive deps, outdated versions, and incompatibilities', () => {
     const core = makeMod({ packageId: 'ludeon.rimworld', name: 'Core', source: 'official' });
     const libA = makeMod({

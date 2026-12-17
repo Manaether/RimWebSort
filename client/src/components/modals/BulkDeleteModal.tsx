@@ -1,6 +1,10 @@
+import { DependentWarning } from '../DependentWarning';
+import { activeDependents } from '../../utils/dependents';
+import { removeMod } from '../../services/modRemoval';
+import { formatBytes } from '../../utils/format';
+import type { ModRemovalMode } from '#shared';
 import React, { useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Clock, Loader2, Trash2, XCircle } from 'lucide-react';
-import { api } from '../../api';
 import type { ModRecord } from '../../types';
 import { ModalShell } from './ModalShell';
 
@@ -12,7 +16,7 @@ interface BulkItemState {
 }
 
 interface BulkDeleteModalProps {
-  mode: 'unsubscribe' | 'delete';
+  mode: ModRemovalMode;
   mods: ModRecord[];
   skippedOfficialCount: number;
   activeSet: Set<string>;
@@ -22,12 +26,6 @@ interface BulkDeleteModalProps {
   onRefresh: () => Promise<void>;
   onClose: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export const BulkDeleteModal: React.FC<BulkDeleteModalProps> = ({
@@ -61,15 +59,7 @@ export const BulkDeleteModal: React.FC<BulkDeleteModalProps> = ({
 
   const affectedDependents = useMemo(() => {
     const deletingIds = new Set(mods.map((m) => m.packageIdLower));
-    const depSet = new Set<string>();
-    for (const m of mods) {
-      for (const dep of dependentsByMod[m.packageIdLower] || []) {
-        if (activeSet.has(dep) && !deletingIds.has(dep)) {
-          depSet.add(dep);
-        }
-      }
-    }
-    return [...depSet];
+    return activeDependents(deletingIds, activeSet, dependentsByMod);
   }, [mods, dependentsByMod, activeSet]);
 
   const counts = useMemo(() => {
@@ -120,39 +110,16 @@ export const BulkDeleteModal: React.FC<BulkDeleteModalProps> = ({
       }));
 
       try {
-        if (mod.source === 'workshop' && unsubscribeViaSteam) {
-          await api.steamUgc({
-            action: 'unsubscribe',
-            workshopIds: [mod.folderName],
-            deleteLocalFolder,
-            skipRescan: true,
-          });
-          setItemStates((prev) => ({
-            ...prev,
-            [mod.modKey]: {
-              status: 'done',
-              detail: deleteLocalFolder ? 'Unsubscribed & deleted' : 'Unsubscribed in Steam',
-            },
-          }));
-        } else {
-          await api.deleteMod({
-            source: mod.source as 'local' | 'workshop',
-            folderName: mod.folderName,
-            openSteamPage: false,
-            skipRescan: true,
-          });
-          setItemStates((prev) => ({
-            ...prev,
-            [mod.modKey]: { status: 'done', detail: 'Folder deleted' },
-          }));
-        }
-
+        const action = mod.source === 'workshop' && unsubscribeViaSteam
+          ? deleteLocalFolder ? 'both' : 'unsubscribe'
+          : 'delete';
+        const { detail, disable } = await removeMod(mod, action);
+        setItemStates((prev) => ({
+          ...prev,
+          [mod.modKey]: { status: 'done', detail },
+        }));
         successCount++;
-        if (
-          activeSet.has(mod.packageIdLower) &&
-          (!mod.duplicatePaths || mod.duplicatePaths.length <= 1) &&
-          (mod.source === 'local' || deleteLocalFolder)
-        ) {
+        if (disable && activeSet.has(mod.packageIdLower)) {
           succeededActiveIds.push(mod.packageIdLower);
         }
       } catch (err) {
@@ -258,18 +225,8 @@ export const BulkDeleteModal: React.FC<BulkDeleteModalProps> = ({
           </div>
         )}
 
-        {affectedDependents.length > 0 && phase === 'idle' && (
-          <div
-            className="rounded border px-2.5 py-2 text-[11px]"
-            style={{ backgroundColor: 'var(--warning-bg)', borderColor: 'transparent', color: 'var(--warning)' }}
-          >
-            Warning: {affectedDependents.length} active mod(s) depend on mods in this selection:{' '}
-            {affectedDependents
-              .slice(0, 4)
-              .map((id) => catalogById[id]?.name || id)
-              .join(', ')}
-            {affectedDependents.length > 4 ? ` (+${affectedDependents.length - 4} more)` : ''}
-          </div>
+        {phase === 'idle' && (
+          <DependentWarning dependents={affectedDependents} catalogById={catalogById} />
         )}
 
         {workshopCount > 0 && (

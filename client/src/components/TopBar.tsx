@@ -7,6 +7,7 @@ import {
   FileText,
   FolderGit2,
   HardDrive,
+  Images,
   Moon,
   Play,
   RefreshCw,
@@ -40,6 +41,7 @@ interface TopBarProps {
   onOpenSaves: () => void;
   onOpenRules: () => void;
   onOpenLogs: () => void;
+  onOpenTextures: () => void;
   onOpenBisect: () => void;
   onOpenSettings: () => void;
   onToggleTheme: () => void;
@@ -66,6 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSaves,
   onOpenRules,
   onOpenLogs,
+  onOpenTextures,
   onOpenBisect,
   onOpenSettings,
   onToggleTheme,
@@ -216,6 +219,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <NavBtn icon={<HardDrive className="w-3.5 h-3.5" />} label="Saves" onClick={onOpenSaves} />
         <NavBtn icon={<FolderGit2 className="w-3.5 h-3.5" />} label="Rules" onClick={onOpenRules} />
         <NavBtn icon={<FileText className="w-3.5 h-3.5" />} label="Logs" onClick={onOpenLogs} />
+        <NavBtn icon={<Images className="w-3.5 h-3.5" />} label="Textures" onClick={onOpenTextures} />
         <NavBtn icon={<Binary className="w-3.5 h-3.5" />} label="Bisect" onClick={onOpenBisect} />
 
         <div className="h-5 w-px mx-0.5" style={{ backgroundColor: 'var(--border-subtle)' }} />

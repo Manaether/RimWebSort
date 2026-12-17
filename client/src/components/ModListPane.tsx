@@ -1,13 +1,7 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import {
-  DndContext,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
+import { useDndContext, useDroppable } from '@dnd-kit/core';
+import { ACTIVE_VIEWPORT, INACTIVE_VIEWPORT } from '../utils/modDrop';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type {
   DiagnosticsResult,
@@ -15,6 +9,8 @@ import type {
   ModUserMeta,
 } from '../types';
 import { ModRow } from './ModRow';
+
+const ROW_HEIGHT = 34;
 
 interface ModListPaneProps {
   title: string;
@@ -31,7 +27,6 @@ interface ModListPaneProps {
   emptyMessage: string;
   onSelect: (idLower: string, e: React.MouseEvent) => void;
   onDoubleClick: (idLower: string) => void;
-  onReorder?: (fromId: string, toId: string) => void;
 }
 
 export const ModListPane: React.FC<ModListPaneProps> = ({
@@ -49,29 +44,20 @@ export const ModListPane: React.FC<ModListPaneProps> = ({
   emptyMessage,
   onSelect,
   onDoubleClick,
-  onReorder,
 }) => {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const { node, setNodeRef, active, over } = useDroppable({
+    id: sortable ? ACTIVE_VIEWPORT : INACTIVE_VIEWPORT,
+  });
+  const receiving = sortable
+    ? active?.data.current?.inactive && over !== null
+    : over?.id === INACTIVE_VIEWPORT;
 
   const rowVirtualizer = useVirtualizer({
     count: ids.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 34,
+    getScrollElement: () => node.current,
+    estimateSize: () => ROW_HEIGHT,
     overscan: 14,
   });
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
-    })
-  );
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (over && active.id !== over.id && onReorder) {
-      onReorder(String(active.id), String(over.id));
-    }
-  };
 
   const activeRankMap = React.useMemo(() => {
     if (!totalActiveIds) return null;
@@ -133,7 +119,7 @@ export const ModListPane: React.FC<ModListPaneProps> = ({
       className="flex flex-col min-w-0 min-h-0 rounded-lg border overflow-hidden"
       style={{
         backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
+        borderColor: receiving ? 'var(--accent)' : 'var(--border-subtle)',
       }}
     >
       <div
@@ -159,17 +145,16 @@ export const ModListPane: React.FC<ModListPaneProps> = ({
         {headerActions && <div className="flex items-center gap-1">{headerActions}</div>}
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden min-h-0">
+      <div ref={setNodeRef} className="relative flex-1 overflow-y-auto overflow-x-hidden min-h-0">
         {ids.length === 0 ? (
           <div className="p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-            {emptyMessage}
+            {receiving ? (sortable ? 'Drop here to activate' : 'Drop here to disable') : emptyMessage}
           </div>
         ) : sortable ? (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-              {listContent}
-            </SortableContext>
-          </DndContext>
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {listContent}
+            {receiving && <InsertionLine ids={ids} />}
+          </SortableContext>
         ) : (
           listContent
         )}
@@ -177,3 +162,16 @@ export const ModListPane: React.FC<ModListPaneProps> = ({
     </section>
   );
 };
+
+function InsertionLine({ ids }: { ids: string[] }) {
+  const { collisions } = useDndContext();
+  const hit = collisions?.[0];
+  if (!hit) return null;
+  const index = hit.id === ACTIVE_VIEWPORT ? ids.length : ids.indexOf(String(hit.id)) + Number(hit.data?.after);
+  return (
+    <div
+      className="absolute inset-x-0 pointer-events-none z-10 h-0.5"
+      style={{ top: Math.max(0, index * ROW_HEIGHT - 2), backgroundColor: 'var(--accent)' }}
+    />
+  );
+}

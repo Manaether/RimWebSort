@@ -1,19 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   Copy,
-  Download,
-  FilePlus,
   GitCompare,
   Layers,
   Pencil,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { api } from '../../api';
 import type { ModListEntry, ModRecord } from '../../types';
 import { ModalShell } from './ModalShell';
+import { ModListTransfer } from './ModListTransfer';
 
-interface ModListsModalProps {
+export interface ModListsModalProps {
   modLists: ModListEntry[];
   activeIds: string[];
   catalogById: Record<string, ModRecord>;
@@ -32,30 +30,9 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
   onClose,
   onToast,
 }) => {
-  const [newName, setNewName] = useState('');
-  const [newDesc, setNewDesc] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [compareListId, setCompareListId] = useState<string | null>(null);
-  const [importXmlText, setImportXmlText] = useState('');
-  const [importXmlName, setImportXmlName] = useState('');
-  const [showImportXml, setShowImportXml] = useState(false);
-  const [exportOutput, setExportOutput] = useState<string | null>(null);
-
-  const handleSaveCurrent = async () => {
-    if (!newName.trim()) return;
-    const created = await api.createModList({
-      name: newName.trim(),
-      description: newDesc.trim(),
-      tags: [],
-      activeMods: activeIds,
-    });
-    onUpdateLists([created, ...modLists]);
-    setNewName('');
-    setNewDesc('');
-    onToast('success', `Saved mod list "${created.name}"`);
-  };
-
   const handleOverwrite = async (list: ModListEntry) => {
     const updated = await api.updateModList(list.id, { activeMods: activeIds });
     onUpdateLists(modLists.map((l) => (l.id === list.id ? updated : l)));
@@ -83,35 +60,6 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
     await api.deleteModList(id);
     onUpdateLists(modLists.filter((l) => l.id !== id));
     if (compareListId === id) setCompareListId(null);
-  };
-
-  const handleImportRimSort = async () => {
-    const res = await api.importRimSortLists();
-    onUpdateLists(res.lists);
-    onToast('success', `Imported ${res.importedCount} RimSort mod list(s) (${res.addedCount} new)`);
-  };
-
-  const handleImportXml = async () => {
-    if (!importXmlName.trim() || !importXmlText.trim()) return;
-    try {
-      const created = await api.importXmlList(importXmlName.trim(), importXmlText);
-      onUpdateLists([created, ...modLists]);
-      setShowImportXml(false);
-      setImportXmlName('');
-      setImportXmlText('');
-      onToast('success', `Imported XML list "${created.name}" (${created.activeMods.length} mods)`);
-    } catch (err) {
-      onToast('error', (err as Error).message);
-    }
-  };
-
-  const handleExport = async (
-    format: 'xml' | 'markdown' | 'text' | 'workshopIds',
-    ids: string[],
-    name: string
-  ) => {
-    const res = await api.exportModList(format, ids, name);
-    setExportOutput(res.content);
   };
 
   const comparedList = modLists.find((l) => l.id === compareListId);
@@ -142,157 +90,12 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
       }
     >
       <div className="space-y-4 text-xs">
-        <div
-          className="rounded-lg border p-3 space-y-2"
-          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="font-semibold flex items-center justify-between gap-2">
-            <span>Save Current Active List ({activeIds.length} mods)</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => void handleImportRimSort()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer hover:brightness-110"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <Download className="w-3 h-3" />
-                Import RimSort Lists
-              </button>
-              <button
-                onClick={() => setShowImportXml((s) => !s)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer hover:brightness-110"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <Upload className="w-3 h-3" />
-                Import XML
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Profile name (e.g. Colony 1.7 + Multiplayer)..."
-              className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded border outline-none"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            />
-            <input
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="Optional description..."
-              className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded border outline-none"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            />
-            <button
-              onClick={() => void handleSaveCurrent()}
-              disabled={!newName.trim()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded font-semibold cursor-pointer disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              <FilePlus className="w-3.5 h-3.5" />
-              Save List
-            </button>
-          </div>
-        </div>
-
-        {showImportXml && (
-          <div
-            className="rounded-lg border p-3 space-y-2"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
-          >
-            <div className="font-semibold">Paste ModsConfig.xml / RimSort XML</div>
-            <input
-              value={importXmlName}
-              onChange={(e) => setImportXmlName(e.target.value)}
-              placeholder="Name for imported list"
-              className="w-full px-2.5 py-1.5 rounded border outline-none"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            />
-            <textarea
-              rows={4}
-              value={importXmlText}
-              onChange={(e) => setImportXmlText(e.target.value)}
-              placeholder="<ModsConfigData>...</ModsConfigData>"
-              className="w-full px-2.5 py-1.5 rounded border font-mono text-[11px] outline-none"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setShowImportXml(false)}
-                className="px-2.5 py-1 rounded border cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => void handleImportXml()}
-                className="px-2.5 py-1 rounded font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-              >
-                Import
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span style={{ color: 'var(--text-muted)' }}>Export current active list as:</span>
-          {(
-            [
-              ['markdown', 'Markdown + Steam Links'],
-              ['xml', 'ModsConfig XML'],
-              ['workshopIds', 'Workshop IDs'],
-              ['text', 'Plain Text'],
-            ] as const
-          ).map(([fmt, label]) => (
-            <button
-              key={fmt}
-              onClick={() => void handleExport(fmt, activeIds, 'Current Active Mods')}
-              className="px-2 py-1 rounded border cursor-pointer hover:brightness-110"
-              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {exportOutput !== null && (
-          <div
-            className="rounded-lg border p-3 space-y-2"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-semibold">Exported Output</span>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => {
-                    void navigator.clipboard.writeText(exportOutput);
-                    onToast('success', 'Copied export to clipboard');
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded font-semibold cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                >
-                  <Copy className="w-3 h-3" />
-                  Copy
-                </button>
-                <button
-                  onClick={() => setExportOutput(null)}
-                  className="px-2 py-1 rounded border cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  Hide
-                </button>
-              </div>
-            </div>
-            <textarea
-              readOnly
-              rows={7}
-              value={exportOutput}
-              className="w-full rounded border p-2 font-mono text-[11px]"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            />
-          </div>
-        )}
+        <ModListTransfer
+          activeIds={activeIds}
+          modLists={modLists}
+          onUpdateLists={onUpdateLists}
+          onToast={onToast}
+        />
 
         <div className="space-y-2">
           {modLists.length === 0 ? (

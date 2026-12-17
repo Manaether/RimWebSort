@@ -1,3 +1,4 @@
+import { MOD_SOURCES, type ModSource } from '#shared';
 import React from 'react';
 import { Filter, Search, X } from 'lucide-react';
 import type {
@@ -14,11 +15,15 @@ interface FilterBarProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
+const SOURCE_LABELS: Record<ModSource, string> = {
+  official: 'DLC / Core',
+  local: 'Local',
+  workshop: 'Workshop',
+};
+
 const SOURCE_OPTIONS: Array<{ value: FilterSource; label: string }> = [
   { value: 'all', label: 'All Sources' },
-  { value: 'official', label: 'DLC / Core' },
-  { value: 'local', label: 'Local' },
-  { value: 'workshop', label: 'Workshop' },
+  ...MOD_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] })),
 ];
 
 const HEALTH_OPTIONS: Array<{ value: FilterHealth; label: string }> = [

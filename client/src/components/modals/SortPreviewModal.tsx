@@ -1,12 +1,18 @@
+import { SORT_OPTIONS, type SortOption } from '#shared';
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, AlertTriangle } from 'lucide-react';
 import { api } from '../../api';
 import type { SortPreviewResult } from '../../types';
 import { ModalShell } from './ModalShell';
 
+const sortLabels: Record<SortOption, string> = {
+  preserveOrder: 'Preserve Current Order',
+  alphabetical: 'Alphabetical (A\u2013Z)',
+};
+
 interface SortPreviewModalProps {
   activeIds: string[];
-  initialTieBreaker: 'preserveOrder' | 'alphabetical';
+  initialTieBreaker: SortOption;
   onApply: (sortedIds: string[]) => void;
   onClose: () => void;
 }
@@ -88,12 +94,11 @@ export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
           </span>
           <select
             value={tieBreaker}
-            onChange={(e) => setTieBreaker(e.target.value as 'preserveOrder' | 'alphabetical')}
+            onChange={(e) => setTieBreaker(e.target.value as SortOption)}
             className="px-2.5 py-1 rounded border"
             style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
           >
-            <option value="preserveOrder">Preserve Current Order</option>
-            <option value="alphabetical">Alphabetical (A–Z)</option>
+            {SORT_OPTIONS.map(option => <option key={option} value={option}>{sortLabels[option]}</option>)}
           </select>
         </div>
 

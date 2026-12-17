@@ -4,7 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 
 export default defineConfig({
-  root: path.resolve(__dirname, 'client'),
+  root: path.resolve(import.meta.dirname, 'client'),
+  resolve: { alias: { '#shared': path.resolve(import.meta.dirname, 'shared/index.ts') } },
   plugins: [react(), tailwindcss()],
   server: {
     host: '127.0.0.1',
@@ -17,7 +18,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: path.resolve(__dirname, 'dist/client'),
+    outDir: path.resolve(import.meta.dirname, 'dist/client'),
     emptyOutDir: true,
   },
 });

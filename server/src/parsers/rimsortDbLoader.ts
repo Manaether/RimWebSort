@@ -1,3 +1,4 @@
+import { makeSteamWebUrl, makeSteamClientUrl } from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -151,7 +152,7 @@ export function loadRimSortDbs(params: {
                   url:
                     typeof depVal[1] === 'string'
                       ? depVal[1]
-                      : `https://steamcommunity.com/sharedfiles/filedetails/?id=${depWsId}`,
+                      : makeSteamWebUrl(depWsId),
                 });
               }
             }
@@ -224,8 +225,8 @@ export function loadRimSortDbs(params: {
           newVersions: Array.isArray(r.newVersions)
             ? r.newVersions.map((v) => String(v))
             : [],
-          steamWebUrl: `https://steamcommunity.com/sharedfiles/filedetails/?id=${newWs}`,
-          steamClientUrl: `steam://url/CommunityFilePage/${newWs}`,
+          steamWebUrl: makeSteamWebUrl(newWs),
+          steamClientUrl: makeSteamClientUrl(newWs),
         };
         allHints.push(hint);
         if (oldWs) rawByWs.set(oldWs, hint);

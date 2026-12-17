@@ -1,3 +1,4 @@
+import { addRule, RULE_OPTIONS, RULE_LABELS, type RuleOption } from '../../utils/modRules';
 import React, { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { ModRecord, RimSortDbStatus, UserRulesFile } from '../../types';
@@ -19,30 +20,15 @@ export const RulesModal: React.FC<RulesModalProps> = ({
   onClose,
 }) => {
   const [sourceMod, setSourceMod] = useState('');
-  const [direction, setDirection] = useState<'loadAfter' | 'loadBefore' | 'loadTop' | 'loadBottom'>(
+  const [direction, setDirection] = useState<RuleOption>(
     'loadAfter'
   );
   const [targetMod, setTargetMod] = useState('');
 
-  const addRule = async () => {
-    const src = sourceMod.trim().toLowerCase();
-    if (!src) return;
-    const prev = userRules.rules[src] || {};
-    const nextEntry = { ...prev };
-
-    if (direction === 'loadTop') nextEntry.loadTop = true;
-    else if (direction === 'loadBottom') nextEntry.loadBottom = true;
-    else {
-      const tgt = targetMod.trim().toLowerCase();
-      if (!tgt || tgt === src) return;
-      const list = prev[direction] || [];
-      if (!list.includes(tgt)) nextEntry[direction] = [...list, tgt];
-    }
-
-    await onSaveUserRules({
-      ...userRules,
-      rules: { ...userRules.rules, [src]: nextEntry },
-    });
+  const handleAddRule = async () => {
+    const nextRules = addRule(userRules, sourceMod, direction, targetMod);
+    if (!nextRules) return;
+    await onSaveUserRules(nextRules);
     setTargetMod('');
   };
 
@@ -115,17 +101,12 @@ export const RulesModal: React.FC<RulesModalProps> = ({
             <select
               value={direction}
               onChange={(e) =>
-                setDirection(
-                  e.target.value as 'loadAfter' | 'loadBefore' | 'loadTop' | 'loadBottom'
-                )
+                setDirection(e.target.value as RuleOption)
               }
               className="px-2 py-1.5 rounded border"
               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
-              <option value="loadAfter">Load After</option>
-              <option value="loadBefore">Load Before</option>
-              <option value="loadTop">Pin to Top (Pre-Core)</option>
-              <option value="loadBottom">Pin to Bottom</option>
+              {RULE_OPTIONS.map(key => <option key={key} value={key}>{RULE_LABELS[key]}</option>)}
             </select>
             {(direction === 'loadAfter' || direction === 'loadBefore') && (
               <input
@@ -137,7 +118,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
               />
             )}
             <button
-              onClick={() => void addRule()}
+              onClick={() => void handleAddRule()}
               className="px-3 py-1.5 rounded font-semibold cursor-pointer"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >

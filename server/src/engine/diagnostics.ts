@@ -2,7 +2,6 @@ import type {
   DiagnosticIssue,
   DiagnosticsResult,
   ModRecord,
-  ModRuleEntry,
   ReplacementHint,
   ResolvedInactiveDep,
   ResolvedMissingDep,
@@ -10,71 +9,15 @@ import type {
   UserRulesFile,
   VersionCompatibilityStatus,
 } from '../types.js';
-
-const OFFICIAL_ORDER = [
-  'ludeon.rimworld',
-  'ludeon.rimworld.royalty',
-  'ludeon.rimworld.ideology',
-  'ludeon.rimworld.biotech',
-  'ludeon.rimworld.anomaly',
-  'ludeon.rimworld.odyssey',
-];
-
-const PRE_CORE_HINTS = new Set([
-  'zetrith.prepatcher',
-  'concordlib.concord',
-  'brrainz.harmony',
-  'ilyvion.loadingprogress',
-  'me.samboycoding.betterloading',
-  'fish.prepatcher',
-]);
-
-function makeSteamWebUrl(workshopId: string): string {
-  return `https://steamcommunity.com/sharedfiles/filedetails/?id=${workshopId}`;
-}
-
-function makeSteamClientUrl(workshopId: string): string {
-  return `steam://url/CommunityFilePage/${workshopId}`;
-}
-
-function makeSearchUrl(query: string): string {
-  return `https://steamcommunity.com/workshop/browse/?appid=294100&searchtext=${encodeURIComponent(query)}`;
-}
+import { CORE_ID, makeSteamClientUrl, makeSteamSearchUrl, makeSteamWebUrl, OFFICIAL_IDS, PRE_CORE_IDS } from '#shared';
+import { resolveRules } from './loadOrderRules.js';
+import { expandWithDependencies, resolveDependencies } from './dependencies.js';
 
 function versionMatchesMajorMinor(supportedVersions: string[], majorMinor: string): boolean {
   return supportedVersions.some((v) => {
     const clean = v.trim().replace(/^v/i, '');
     return clean === majorMinor || clean.startsWith(`${majorMinor}.`);
   });
-}
-
-function getMergedRule(
-  idLower: string,
-  dbs: RimSortDbs,
-  userRules: UserRulesFile
-): ModRuleEntry {
-  const comm = dbs.communityRules[idLower];
-  const rsUser = dbs.rimSortUserRules[idLower];
-  const localUser = userRules.rules[idLower];
-  return {
-    loadAfter: [
-      ...(comm?.loadAfter || []),
-      ...(rsUser?.loadAfter || []),
-      ...(localUser?.loadAfter || []),
-    ],
-    loadBefore: [
-      ...(comm?.loadBefore || []),
-      ...(rsUser?.loadBefore || []),
-      ...(localUser?.loadBefore || []),
-    ],
-    incompatibleWith: [
-      ...(comm?.incompatibleWith || []),
-      ...(rsUser?.incompatibleWith || []),
-      ...(localUser?.incompatibleWith || []),
-    ],
-    loadTop: Boolean(comm?.loadTop || rsUser?.loadTop || localUser?.loadTop),
-    loadBottom: Boolean(comm?.loadBottom || rsUser?.loadBottom || localUser?.loadBottom),
-  };
 }
 
 export function runDiagnostics(params: {
@@ -154,7 +97,7 @@ export function runDiagnostics(params: {
   const inactiveDepMap = new Map<string, ResolvedInactiveDep>();
   const seenPairs = new Set<string>();
 
-  const coreIdx = activeIndex.get('ludeon.rimworld');
+  const coreIdx = activeIndex.get(CORE_ID);
 
   for (let idx = 0; idx < activeLower.length; idx++) {
     const modId = activeLower[idx];
@@ -174,7 +117,7 @@ export function runDiagnostics(params: {
         workshopId: wsId,
         steamWebUrl: wsId ? makeSteamWebUrl(wsId) : undefined,
         steamClientUrl: wsId ? makeSteamClientUrl(wsId) : undefined,
-        searchUrl: makeSearchUrl(steamEntry?.name || modId),
+        searchUrl: makeSteamSearchUrl(steamEntry?.name || modId),
       });
       continue;
     }
@@ -243,32 +186,8 @@ export function runDiagnostics(params: {
       });
     }
 
-    const depTargets = new Map<
-      string,
-      { packageId: string; displayName?: string; workshopId?: string }
-    >();
-    for (const d of mod.dependencies) {
-      depTargets.set(d.packageIdLower, {
-        packageId: d.packageId,
-        displayName: d.displayName,
-        workshopId: d.workshopId,
-      });
-    }
-
-    if (mod.workshopId && rimSortDbs.steamByWorkshopId[mod.workshopId]) {
-      for (const sDep of rimSortDbs.steamByWorkshopId[mod.workshopId].dependencies) {
-        const linked = rimSortDbs.steamByWorkshopId[sDep.workshopId];
-        if (linked?.packageIdLower && !depTargets.has(linked.packageIdLower)) {
-          depTargets.set(linked.packageIdLower, {
-            packageId: linked.packageId || linked.packageIdLower,
-            displayName: sDep.name || linked.name,
-            workshopId: sDep.workshopId,
-          });
-        }
-      }
-    }
-
-    for (const [depLower, depInfo] of depTargets.entries()) {
+    const mergedRules = resolveRules(modId, mod, rimSortDbs, userRules);
+    for (const [depLower, depInfo] of resolveDependencies(mod, rimSortDbs)) {
       const installedDep = catalogById[depLower];
       if (!dependentsByMod[depLower]) dependentsByMod[depLower] = [];
       if (!dependentsByMod[depLower].includes(modId)) {
@@ -277,12 +196,8 @@ export function runDiagnostics(params: {
 
       if (activeIndex.has(depLower)) {
         const depIdx = activeIndex.get(depLower)!;
-        const merged = getMergedRule(modId, rimSortDbs, userRules);
-        const loadsBeforeDepExplicit =
-          mod.loadBefore.includes(depLower) ||
-          mod.forceLoadBefore.includes(depLower) ||
-          (merged.loadBefore || []).includes(depLower);
-        if (depIdx > idx && !loadsBeforeDepExplicit && !PRE_CORE_HINTS.has(modId)) {
+        const loadsBeforeDepExplicit = mergedRules.loadBefore.includes(depLower);
+        if (depIdx > idx && !loadsBeforeDepExplicit && !PRE_CORE_IDS.has(modId)) {
           pushIssue({
             id: `dep-order:${modId}:${depLower}`,
             severity: 'warning',
@@ -323,7 +238,7 @@ export function runDiagnostics(params: {
           (depInfo.workshopId ? rimSortDbs.steamByWorkshopId[depInfo.workshopId] : undefined);
         const wsId = depInfo.workshopId || steamEntry?.workshopId;
         const displayName = depInfo.displayName || steamEntry?.name || depInfo.packageId;
-        const searchUrl = makeSearchUrl(displayName || depInfo.packageId);
+        const searchUrl = makeSteamSearchUrl(displayName || depInfo.packageId);
 
         const existing = missingDepMap.get(depLower) || {
           packageId: depInfo.packageId,
@@ -355,11 +270,7 @@ export function runDiagnostics(params: {
       }
     }
 
-    const mergedRules = getMergedRule(modId, rimSortDbs, userRules);
-    const incompatSet = new Set([
-      ...mod.incompatibleWith,
-      ...(mergedRules.incompatibleWith || []),
-    ]);
+    const incompatSet = new Set(mergedRules.incompatibleWith);
     for (const targetId of incompatSet) {
       if (!activeIndex.has(targetId) || targetId === modId) continue;
       const pairKey = [modId, targetId].sort().join('::');
@@ -378,11 +289,7 @@ export function runDiagnostics(params: {
       });
     }
 
-    const mustLoadAfter = new Set([
-      ...mod.loadAfter,
-      ...mod.forceLoadAfter,
-      ...(mergedRules.loadAfter || []),
-    ]);
+    const mustLoadAfter = new Set(mergedRules.loadAfter);
     for (const targetId of mustLoadAfter) {
       const targetIdx = activeIndex.get(targetId);
       if (targetIdx === undefined || targetId === modId) continue;
@@ -401,11 +308,7 @@ export function runDiagnostics(params: {
       }
     }
 
-    const mustLoadBefore = new Set([
-      ...mod.loadBefore,
-      ...mod.forceLoadBefore,
-      ...(mergedRules.loadBefore || []),
-    ]);
+    const mustLoadBefore = new Set(mergedRules.loadBefore);
     for (const targetId of mustLoadBefore) {
       const targetIdx = activeIndex.get(targetId);
       if (targetIdx === undefined || targetId === modId) continue;
@@ -424,7 +327,7 @@ export function runDiagnostics(params: {
       }
     }
 
-    if (mod.source === 'official' && modId !== 'ludeon.rimworld') {
+    if (mod.source === 'official' && modId !== CORE_ID) {
       if (coreIdx !== undefined && idx < coreIdx) {
         pushIssue({
           id: `dlc-before-core:${modId}`,
@@ -432,15 +335,15 @@ export function runDiagnostics(params: {
           category: 'load_order',
           modId,
           modName,
-          targetModId: 'ludeon.rimworld',
+          targetModId: CORE_ID,
           targetModName: 'Core',
           message: `Official expansion "${modName}" must load AFTER Core.`,
         });
       }
     }
 
-    const hasLoadAfterOfficial = OFFICIAL_ORDER.some((offId) => mustLoadAfter.has(offId));
-    if (mergedRules.loadTop && !hasLoadAfterOfficial && coreIdx !== undefined && idx > coreIdx) {
+    if (mergedRules.isLoadTop && mergedRules.tier === 0 && !mustLoadAfter.has(CORE_ID) &&
+        coreIdx !== undefined && idx > coreIdx) {
       pushIssue({
         id: `load-top:${modId}`,
         severity: 'warning',
@@ -452,18 +355,18 @@ export function runDiagnostics(params: {
     }
   }
 
-  if (!activeIndex.has('ludeon.rimworld') && catalogById['ludeon.rimworld']) {
+  if (!activeIndex.has(CORE_ID) && catalogById[CORE_ID]) {
     pushIssue({
       id: 'missing-core',
       severity: 'error',
       category: 'missing_dependency',
-      modId: 'ludeon.rimworld',
+      modId: CORE_ID,
       modName: 'Core',
-      message: 'RimWorld Core (ludeon.rimworld) is not active.',
+      message: `RimWorld Core (${CORE_ID}) is not active.`,
     });
   }
 
-  const presentOfficial = OFFICIAL_ORDER.filter((id) => activeIndex.has(id));
+  const presentOfficial = OFFICIAL_IDS.filter((id) => activeIndex.has(id));
   for (let i = 1; i < presentOfficial.length; i++) {
     const prev = presentOfficial[i - 1];
     const curr = presentOfficial[i];
@@ -481,20 +384,11 @@ export function runDiagnostics(params: {
     }
   }
 
-  const transitiveSet = new Set<string>();
-  const queue = [...inactiveDepMap.keys()];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    if (transitiveSet.has(current) || activeIndex.has(current)) continue;
-    const mod = catalogById[current];
-    if (!mod) continue;
-    transitiveSet.add(current);
-    for (const dep of mod.dependencies) {
-      if (!activeIndex.has(dep.packageIdLower) && catalogById[dep.packageIdLower]) {
-        queue.push(dep.packageIdLower);
-      }
-    }
-  }
+  const transitiveInactiveDeps = expandWithDependencies(
+    [...inactiveDepMap.keys()],
+    (id) => !activeIndex.has(id) && Boolean(catalogById[id]),
+    params
+  );
 
   const counts = {
     errors: issues.filter((i) => i.severity === 'error').length,
@@ -516,7 +410,7 @@ export function runDiagnostics(params: {
     versionStatusByMod,
     missingDeps: [...missingDepMap.values()],
     inactiveDeps: [...inactiveDepMap.values()],
-    transitiveInactiveDeps: [...transitiveSet],
+    transitiveInactiveDeps,
     dependentsByMod,
     replacementsByMod,
   };

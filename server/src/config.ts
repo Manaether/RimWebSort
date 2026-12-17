@@ -1,13 +1,11 @@
+import { STEAM_APP_ID } from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import type { AppSettings, BisectSession, ModListEntry, ModUserMeta, UserRulesFile } from './types.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-export const PROJECT_ROOT = path.resolve(__dirname, '../..');
+export const PROJECT_ROOT = path.dirname(createRequire(import.meta.url).resolve('#manifest'));
 export const DEFAULT_DATA_DIR = path.join(PROJECT_ROOT, 'data');
 
 function existingOrFallback(candidates: string[], fallback: string): string {
@@ -62,7 +60,7 @@ export function detectDefaultSettings(): AppSettings {
   const wsCandidates: string[] = [];
   for (const lib of libraries) {
     rwCandidates.push(path.join(lib, 'steamapps', 'common', 'RimWorld'));
-    wsCandidates.push(path.join(lib, 'steamapps', 'workshop', 'content', '294100'));
+    wsCandidates.push(path.join(lib, 'steamapps', 'workshop', 'content', STEAM_APP_ID));
   }
 
   const rimWorldPath = existingOrFallback(
@@ -71,7 +69,7 @@ export function detectDefaultSettings(): AppSettings {
   );
   const workshopPath = existingOrFallback(
     wsCandidates,
-    path.join(programFilesX86, 'Steam', 'steamapps', 'workshop', 'content', '294100')
+    path.join(programFilesX86, 'Steam', 'steamapps', 'workshop', 'content', STEAM_APP_ID)
   );
   const localModsPath = path.join(rimWorldPath, 'Mods');
 

@@ -1,3 +1,5 @@
+import { STEAM_APP_ID, STEAM_ACTIONS, type SteamUgcAction, type SteamUgcItemResult } from '#shared';
+import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -6,20 +8,22 @@ import { PROJECT_ROOT } from '../config.js';
 
 const execFileAsync = promisify(execFile);
 
-export interface SteamUgcItemResult {
-  workshopId: string;
-  ok: boolean;
-  failed: boolean;
-  timedOut: boolean;
-}
+type SteamHelperAction = 'status' | SteamUgcAction;
 
-export interface SteamUgcActionResult {
-  ok: boolean;
-  action?: 'status' | 'subscribe' | 'unsubscribe';
-  subscribedCount?: number;
-  results?: SteamUgcItemResult[];
-  error?: string | null;
-}
+const helperOutput = z.object({
+  ok: z.boolean(),
+  action: z.enum(['status', ...STEAM_ACTIONS]).optional(),
+  subscribedCount: z.number().optional(),
+  error: z.string().nullish(),
+  results: z.array(z.object({
+    workshopId: z.string().regex(/^\d+$/),
+    ok: z.boolean(),
+    failed: z.boolean(),
+    timedOut: z.boolean(),
+  }) satisfies z.ZodType<SteamUgcItemResult>).optional(),
+});
+
+export type SteamUgcActionResult = z.infer<typeof helperOutput>;
 
 export function resolveSteamApiDll(rimWorldPath: string): string | null {
   if (!rimWorldPath) return null;
@@ -40,7 +44,7 @@ export function parseSteamworksHelperOutput(stdout: string): SteamUgcActionResul
     if (line.startsWith('RIMWEBSORT_JSON:')) {
       const jsonStr = line.slice('RIMWEBSORT_JSON:'.length);
       try {
-        return JSON.parse(jsonStr) as SteamUgcActionResult;
+        return helperOutput.parse(JSON.parse(jsonStr));
       } catch {
         return { ok: false, error: 'Malformed JSON from Steamworks helper' };
       }
@@ -51,7 +55,7 @@ export function parseSteamworksHelperOutput(stdout: string): SteamUgcActionResul
 
 export async function runSteamUgcAction(params: {
   rimWorldPath: string;
-  action: 'status' | 'subscribe' | 'unsubscribe';
+  action: SteamHelperAction;
   workshopIds: string[];
 }): Promise<SteamUgcActionResult> {
   const dllPath = resolveSteamApiDll(params.rimWorldPath);
@@ -67,7 +71,7 @@ export async function runSteamUgcAction(params: {
     return { ok: false, error: 'Steamworks helper script missing' };
   }
 
-  const args = [scriptPath, '--dll', dllPath, '--action', params.action];
+  const args = [scriptPath, '--app-id', STEAM_APP_ID, '--dll', dllPath, '--action', params.action];
   if (params.workshopIds.length > 0) {
     args.push('--ids', params.workshopIds.join(','));
   }
@@ -81,9 +85,15 @@ export async function runSteamUgcAction(params: {
         timeout: 20000,
         windowsHide: true,
       });
-      return parseSteamworksHelperOutput(stdout);
+      const response = parseSteamworksHelperOutput(stdout);
+      if ((response.ok || response.results?.length) && response.action !== params.action) {
+        return { ok: false, error: 'Unexpected action in Steamworks response' };
+      }
+      return response;
     } catch (err) {
       lastErr = err as Error;
+      // A timeout may happen after Steam accepted the request. Never replay it.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') break;
     }
   }
 

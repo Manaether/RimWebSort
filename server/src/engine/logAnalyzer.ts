@@ -1,3 +1,4 @@
+import { CORE_ID } from '#shared';
 import fs from 'node:fs';
 import type { LogEntryItem, ModRecord, ParsedLogResult } from '../types.js';
 
@@ -96,7 +97,7 @@ export function parsePlayerLog(
     const lowerBlock = rawSnippet.toLowerCase();
     const attributed: Array<{ packageIdLower: string; name: string }> = [];
     for (const m of matchers) {
-      if (m.packageIdLower === 'ludeon.rimworld') continue;
+      if (m.packageIdLower === CORE_ID) continue;
       if (m.tokens.some((tok) => lowerBlock.includes(tok))) {
         attributed.push({ packageIdLower: m.packageIdLower, name: m.name });
       }

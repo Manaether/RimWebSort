@@ -2,11 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runSteamUgcAction } from '../engine/steamworks.js';
 import { DataStore } from '../config.js';
 import { createApiRouter } from '../routes/api.js';
 
 const tempDirs: string[] = [];
+
+vi.mock('../engine/steamworks.js', () => ({ runSteamUgcAction: vi.fn() }));
 
 afterEach(() => {
   while (tempDirs.length > 0) {
@@ -76,7 +79,93 @@ async function withTestServer() {
   };
 }
 
+it('returns shared catalog fields on refresh and user state only on bootstrap', async () => {
+  const ctx = await withTestServer();
+  try {
+    const initial = await (await fetch(ctx.baseUrl + '/api/bootstrap')).json();
+    const refreshed = await (await fetch(ctx.baseUrl + '/api/refresh', { method: 'POST' })).json();
+    for (const key of ['settings', 'userRules', 'modMeta', 'modLists', 'bisect']) {
+      expect(initial).toHaveProperty(key);
+      expect(refreshed).not.toHaveProperty(key);
+    }
+    for (const key of ['mods', 'modsConfig', 'diagnostics', 'brokenFolders', 'gameVersion', 'rimSortDbStatus']) {
+      expect(refreshed).toHaveProperty(key);
+      expect(refreshed[key]).toEqual(initial[key]);
+    }
+  } finally {
+    await ctx.close();
+  }
+});
+
 describe('delete-mod API', () => {
+  it('invalidates cached catalog after deferred deletion and legacy deletion', async () => {
+    const ctx = await withTestServer();
+    const readIds = async () => {
+      const snapshot = await (await fetch(`${ctx.baseUrl}/api/bootstrap`)).json();
+      return snapshot.mods.map((mod: { packageId: string }) => mod.packageId);
+    };
+    try {
+      expect(await readIds()).toEqual(expect.arrayContaining(['test.ws', 'test.local']));
+      const deferred = await fetch(`${ctx.baseUrl}/api/actions/delete-mod`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: 'workshop', folderName: '123456789', skipRescan: true }),
+      });
+      expect(deferred.status).toBe(200);
+      expect(await readIds()).not.toContain('test.ws');
+      const legacy = await fetch(`${ctx.baseUrl}/api/actions/local-mod/TestLocalMod`, { method: 'DELETE' });
+      expect(legacy.status).toBe(200);
+      expect(await readIds()).not.toContain('test.local');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  it('preserves ordinary files even on the legacy route', async () => {
+    const ctx = await withTestServer();
+    try {
+      const file = path.join(ctx.localDir, 'notes.txt');
+      fs.writeFileSync(file, 'notes');
+      const response = await fetch(`${ctx.baseUrl}/api/actions/local-mod/notes.txt`, { method: 'DELETE' });
+      expect(response.status).toBe(403);
+      expect(fs.readFileSync(file, 'utf8')).toBe('notes');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  it('returns 503 but removes only confirmed subscriptions on partial unsubscribe', async () => {
+    const ctx = await withTestServer();
+    try {
+      fs.mkdirSync(path.join(ctx.wsDir, '222'));
+      const results = [
+        { workshopId: '123456789', ok: true, failed: false, timedOut: false },
+        { workshopId: '222', ok: false, failed: true, timedOut: true },
+      ];
+      vi.mocked(runSteamUgcAction).mockResolvedValueOnce({
+        ok: false, action: 'unsubscribe', results, error: 'Timed out',
+      });
+      await fetch(`${ctx.baseUrl}/api/bootstrap`);
+      const response = await fetch(`${ctx.baseUrl}/api/actions/steam-ugc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'unsubscribe', workshopIds: ['123456789', '222'], skipRescan: true,
+        }),
+      });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        ok: false, error: 'Timed out', results, deletedFolders: ['123456789'],
+      });
+      expect(fs.existsSync(path.join(ctx.wsDir, '222'))).toBe(true);
+      expect(fs.existsSync(path.join(ctx.wsDir, '123456789'))).toBe(false);
+      const snapshot = await (await fetch(`${ctx.baseUrl}/api/bootstrap`)).json();
+      expect(snapshot.mods).not.toContainEqual(expect.objectContaining({ packageId: 'test.ws' }));
+    } finally {
+      await ctx.close();
+    }
+  });
+
   it('deletes local and workshop mod folders safely while rejecting invalid/traversal inputs', async () => {
     const ctx = await withTestServer();
     try {

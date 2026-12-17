@@ -1,3 +1,4 @@
+import { OFFICIAL_DLC_NAMES, MOD_SOURCE_RANK } from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -16,15 +17,6 @@ const xmlParser = new XMLParser({
   parseTagValue: false,
   isArray: (name) => name === 'li',
 });
-
-const OFFICIAL_DLC_NAMES: Record<string, { packageId: string; name: string }> = {
-  core: { packageId: 'ludeon.rimworld', name: 'Core' },
-  royalty: { packageId: 'ludeon.rimworld.royalty', name: 'Royalty' },
-  ideology: { packageId: 'ludeon.rimworld.ideology', name: 'Ideology' },
-  biotech: { packageId: 'ludeon.rimworld.biotech', name: 'Biotech' },
-  anomaly: { packageId: 'ludeon.rimworld.anomaly', name: 'Anomaly' },
-  odyssey: { packageId: 'ludeon.rimworld.odyssey', name: 'Odyssey' },
-};
 
 function sanitizeXml(raw: string): string {
   const noBom = raw.replace(/^\uFEFF/, '');
@@ -470,7 +462,6 @@ export function scanAllMods(params: {
   const all = [...official.mods, ...local.mods, ...workshop.mods];
   const brokenFolders = [...official.broken, ...local.broken, ...workshop.broken];
 
-  const priorityRank: Record<ModSource, number> = { official: 0, local: 1, workshop: 2 };
   const grouped = new Map<string, ModRecord[]>();
   for (const mod of all) {
     const list = grouped.get(mod.packageIdLower) || [];
@@ -480,7 +471,7 @@ export function scanAllMods(params: {
 
   const catalogById: Record<string, ModRecord> = {};
   for (const [idLower, entries] of grouped.entries()) {
-    entries.sort((a, b) => priorityRank[a.source] - priorityRank[b.source]);
+    entries.sort((a, b) => MOD_SOURCE_RANK[a.source] - MOD_SOURCE_RANK[b.source]);
     const primary = entries[0];
     if (entries.length > 1) {
       const paths = entries.map((e) => e.path);

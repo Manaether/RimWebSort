@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
@@ -7,7 +6,7 @@ import { createApiRouter } from './routes/api.js';
 
 const HOST = '127.0.0.1';
 const distClientDir = path.join(PROJECT_ROOT, 'dist', 'client');
-const isProd = fs.existsSync(path.join(distClientDir, 'index.html'));
+const isProd = !process.argv.includes('--dev');
 const PORT = Number(process.env.PORT || (isProd ? 4173 : 4174));
 
 const app = express();

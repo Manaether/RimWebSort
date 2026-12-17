@@ -5,98 +5,16 @@ import type {
   SortPreviewResult,
   UserRulesFile,
 } from '../types.js';
-
-const OFFICIAL_DLC_ORDER = [
-  'ludeon.rimworld',
-  'ludeon.rimworld.royalty',
-  'ludeon.rimworld.ideology',
-  'ludeon.rimworld.biotech',
-  'ludeon.rimworld.anomaly',
-  'ludeon.rimworld.odyssey',
-];
-
-const PRE_CORE_DEFAULT_IDS = new Set([
-  'zetrith.prepatcher',
-  'concordlib.concord',
-  'brrainz.harmony',
-  'ilyvion.loadingprogress',
-  'me.samboycoding.betterloading',
-  'fish.prepatcher',
-]);
-
-const PRE_CORE_SUBORDER: Record<string, number> = {
-  'concordlib.concord': 0,
-  'zetrith.prepatcher': 1,
-  'brrainz.harmony': 2,
-  'ilyvion.loadingprogress': 3,
-  'me.samboycoding.betterloading': 4,
-};
-
-const OFFICIAL_SET = new Set(OFFICIAL_DLC_ORDER);
-
-function collectMergedLists(
-  idLower: string,
-  mod: ModRecord | undefined,
-  rimSortDbs: RimSortDbs,
-  userRules: UserRulesFile
-) {
-  const comm = rimSortDbs.communityRules[idLower];
-  const rsUser = rimSortDbs.rimSortUserRules[idLower];
-  const localUser = userRules.rules[idLower];
-
-  const loadAfter = [
-    ...(mod?.loadAfter || []),
-    ...(mod?.forceLoadAfter || []),
-    ...(comm?.loadAfter || []),
-    ...(rsUser?.loadAfter || []),
-    ...(localUser?.loadAfter || []),
-  ];
-  const loadBefore = [
-    ...(mod?.loadBefore || []),
-    ...(mod?.forceLoadBefore || []),
-    ...(comm?.loadBefore || []),
-    ...(rsUser?.loadBefore || []),
-    ...(localUser?.loadBefore || []),
-  ];
-
-  return {
-    loadAfter,
-    loadBefore,
-    isLoadTop: Boolean(localUser?.loadTop || rsUser?.loadTop || comm?.loadTop),
-    isLoadBottom: Boolean(localUser?.loadBottom || rsUser?.loadBottom || comm?.loadBottom),
-    localLoadAfter: localUser?.loadAfter || [],
-  };
-}
-
-function getTier(
-  idLower: string,
-  mod: ModRecord | undefined,
-  merged: ReturnType<typeof collectMergedLists>
-): number {
-  if (idLower === 'ludeon.rimworld') return 1;
-  if (OFFICIAL_SET.has(idLower) || mod?.source === 'official') return 2;
-
-  const hasLoadAfterOfficial = merged.loadAfter.some((t) => OFFICIAL_SET.has(t));
-  const hasLoadBeforeCore = merged.loadBefore.includes('ludeon.rimworld');
-
-  if (
-    PRE_CORE_DEFAULT_IDS.has(idLower) ||
-    hasLoadBeforeCore ||
-    (merged.isLoadTop && !hasLoadAfterOfficial)
-  ) {
-    return 0;
-  }
-  if (merged.isLoadTop && hasLoadAfterOfficial) return 3;
-  if (merged.isLoadBottom) return 5;
-  return 4;
-}
+import { CORE_ID, OFFICIAL_IDS, PRE_CORE_IDS, PRE_CORE_SUBORDER, type SortOption } from '#shared';
+import { resolveRules } from './loadOrderRules.js';
+import { resolveDependencies } from './dependencies.js';
 
 export function sortLoadOrder(params: {
   activeIds: string[];
   catalogById: Record<string, ModRecord>;
   rimSortDbs: RimSortDbs;
   userRules: UserRulesFile;
-  tieBreaker: 'preserveOrder' | 'alphabetical';
+  tieBreaker: SortOption;
 }): SortPreviewResult {
   const uniqueIds: string[] = [];
   const originalIndex = new Map<string, number>();
@@ -111,15 +29,13 @@ export function sortLoadOrder(params: {
   const activeSet = new Set(uniqueIds);
   const adj = new Map<string, Set<string>>();
   const inDegree = new Map<string, number>();
-  const tierMap = new Map<string, number>();
-  const mergedMap = new Map<string, ReturnType<typeof collectMergedLists>>();
+  const mergedMap = new Map<string, ReturnType<typeof resolveRules>>();
 
   for (const id of uniqueIds) {
     adj.set(id, new Set());
     inDegree.set(id, 0);
-    const merged = collectMergedLists(id, params.catalogById[id], params.rimSortDbs, params.userRules);
+    const merged = resolveRules(id, params.catalogById[id], params.rimSortDbs, params.userRules);
     mergedMap.set(id, merged);
-    tierMap.set(id, getTier(id, params.catalogById[id], merged));
   }
 
   let ruleCount = 0;
@@ -133,31 +49,31 @@ export function sortLoadOrder(params: {
     }
   };
 
-  const presentOfficial = OFFICIAL_DLC_ORDER.filter((id) => activeSet.has(id));
+  const presentOfficial = OFFICIAL_IDS.filter((id) => activeSet.has(id));
   for (let i = 1; i < presentOfficial.length; i++) {
     addEdge(presentOfficial[i - 1], presentOfficial[i]);
   }
 
-  const corePresent = activeSet.has('ludeon.rimworld');
+  const corePresent = activeSet.has(CORE_ID);
   for (const id of uniqueIds) {
-    const tier = tierMap.get(id)!;
     const merged = mergedMap.get(id)!;
+    const { tier } = merged;
     const explicitBeforeSet = new Set(merged.loadBefore);
 
-    if (tier === 0 && corePresent) addEdge(id, 'ludeon.rimworld');
-    if (tier >= 3 && corePresent && !explicitBeforeSet.has('ludeon.rimworld')) {
-      addEdge('ludeon.rimworld', id);
+    if (tier === 0 && corePresent && !merged.loadAfter.includes(CORE_ID)) addEdge(id, CORE_ID);
+    if (tier >= 3 && corePresent && !explicitBeforeSet.has(CORE_ID)) {
+      addEdge(CORE_ID, id);
     }
     if (tier >= 3) {
       for (const dlc of presentOfficial) {
-        if (dlc !== 'ludeon.rimworld' && !explicitBeforeSet.has(dlc)) {
+        if (dlc !== CORE_ID && !explicitBeforeSet.has(dlc)) {
           addEdge(dlc, id);
         }
       }
     }
     if (tier === 5) {
       for (const other of uniqueIds) {
-        const otherTier = tierMap.get(other)!;
+        const otherTier = mergedMap.get(other)!.tier;
         if (otherTier < 5) {
           const otherMerged = mergedMap.get(other)!;
           if (!explicitBeforeSet.has(other) && !otherMerged.loadAfter.includes(id)) {
@@ -174,9 +90,6 @@ export function sortLoadOrder(params: {
 
     for (const target of merged.loadAfter) {
       if (activeSet.has(target)) {
-        if (tierMap.get(id) === 0 && target === 'ludeon.rimworld' && !merged.localLoadAfter.includes(target)) {
-          continue;
-        }
         addEdge(target, id);
       }
     }
@@ -187,31 +100,20 @@ export function sortLoadOrder(params: {
       }
     }
 
-    if (mod && !PRE_CORE_DEFAULT_IDS.has(id)) {
+    if (mod && !PRE_CORE_IDS.has(id)) {
       const explicitBeforeSet = new Set(merged.loadBefore);
-      const depIds = new Set<string>(mod.dependencies.map((d) => d.packageIdLower));
-
-      if (mod.workshopId && params.rimSortDbs.steamByWorkshopId[mod.workshopId]) {
-        for (const sDep of params.rimSortDbs.steamByWorkshopId[mod.workshopId].dependencies) {
-          const linked = params.rimSortDbs.steamByWorkshopId[sDep.workshopId];
-          if (linked?.packageIdLower) {
-            depIds.add(linked.packageIdLower);
-          }
-        }
-      }
-
-      for (const depId of depIds) {
+      for (const depId of resolveDependencies(mod, params.rimSortDbs).keys()) {
         if (!activeSet.has(depId)) continue;
         if (explicitBeforeSet.has(depId)) continue;
-        if (tierMap.get(id)! < tierMap.get(depId)!) continue;
+        if (merged.tier < mergedMap.get(depId)!.tier) continue;
         addEdge(depId, id);
       }
     }
   }
 
   const compareNodes = (a: string, b: string): number => {
-    const ta = tierMap.get(a)!;
-    const tb = tierMap.get(b)!;
+    const ta = mergedMap.get(a)!.tier;
+    const tb = mergedMap.get(b)!.tier;
     if (ta !== tb) return ta - tb;
 
     if (ta === 0) {
@@ -221,8 +123,8 @@ export function sortLoadOrder(params: {
     }
 
     if (ta === 2) {
-      const oa = OFFICIAL_DLC_ORDER.indexOf(a);
-      const ob = OFFICIAL_DLC_ORDER.indexOf(b);
+      const oa = OFFICIAL_IDS.indexOf(a);
+      const ob = OFFICIAL_IDS.indexOf(b);
       if (oa !== -1 && ob !== -1) return oa - ob;
     }
 

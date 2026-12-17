@@ -2,9 +2,9 @@ import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 
 export default defineConfig({
+  resolve: { alias: { '#shared': path.resolve(import.meta.dirname, 'shared/index.ts') } },
   test: {
-    root: path.resolve(__dirname),
-    include: ['server/src/__tests__/**/*.test.ts'],
+    include: ['{server/src,client/src,shared}/**/*.test.{ts,tsx}'],
     environment: 'node',
   },
 });

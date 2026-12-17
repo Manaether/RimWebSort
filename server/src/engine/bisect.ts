@@ -1,34 +1,25 @@
-import type { BisectSession, ModRecord, RimSortDbs, UserRulesFile } from '../types.js';
+import { BISECT_PINNED_IDS } from '#shared';
+import type { BisectOutcome, BisectSession, ModRecord, RimSortDbs, UserRulesFile } from '../types.js';
 import { sortLoadOrder } from './sorter.js';
+import { expandWithDependencies } from './dependencies.js';
 
-function expandWithDependencies(
-  seedIds: string[],
-  allowedUniverse: Set<string>,
-  catalogById: Record<string, ModRecord>
-): string[] {
-  const result = new Set<string>();
-  const queue = [...seedIds];
-  while (queue.length > 0) {
-    const id = queue.shift()!.toLowerCase();
-    if (result.has(id)) continue;
-    result.add(id);
-    const mod = catalogById[id];
-    if (!mod) continue;
-    for (const dep of mod.dependencies) {
-      if (allowedUniverse.has(dep.packageIdLower) && !result.has(dep.packageIdLower)) {
-        queue.push(dep.packageIdLower);
-      }
-    }
-  }
-  return [...result];
-}
-
-export function startBisectSession(params: {
-  activeIds: string[];
-  pinnedIds: string[];
+interface BisectContext {
   catalogById: Record<string, ModRecord>;
   rimSortDbs: RimSortDbs;
   userRules: UserRulesFile;
+}
+
+function prepareBatch(seedIds: string[], universe: Set<string>, context: BisectContext): string[] {
+  return sortLoadOrder({
+    ...context,
+    activeIds: expandWithDependencies(seedIds, (id) => universe.has(id), context),
+    tieBreaker: 'preserveOrder',
+  }).sortedIds;
+}
+
+export function startBisectSession(params: BisectContext & {
+  activeIds: string[];
+  pinnedIds: string[];
 }): BisectSession {
   const original = params.activeIds.map((id) => id.toLowerCase());
   const universe = new Set(original);
@@ -36,7 +27,7 @@ export function startBisectSession(params: {
   const pinnedSet = new Set<string>(params.pinnedIds.map((id) => id.toLowerCase()));
   for (const id of original) {
     const mod = params.catalogById[id];
-    if (mod?.source === 'official' || id === 'brrainz.harmony' || id === 'zetrith.prepatcher') {
+    if (mod?.source === 'official' || BISECT_PINNED_IDS.has(id)) {
       pinnedSet.add(id);
     }
   }
@@ -44,14 +35,7 @@ export function startBisectSession(params: {
   const suspects = original.filter((id) => !pinnedSet.has(id));
   const halfCount = Math.max(1, Math.ceil(suspects.length / 2));
   const testHalf = suspects.slice(0, halfCount);
-  const rawBatch = expandWithDependencies([...pinnedSet, ...testHalf], universe, params.catalogById);
-  const sorted = sortLoadOrder({
-    activeIds: rawBatch,
-    catalogById: params.catalogById,
-    rimSortDbs: params.rimSortDbs,
-    userRules: params.userRules,
-    tieBreaker: 'preserveOrder',
-  }).sortedIds;
+  const sorted = prepareBatch([...pinnedSet, ...testHalf], universe, params);
 
   return {
     active: suspects.length > 0,
@@ -66,12 +50,9 @@ export function startBisectSession(params: {
   };
 }
 
-export function stepBisectSession(params: {
+export function stepBisectSession(params: BisectContext & {
   session: BisectSession;
-  outcome: 'broken' | 'works';
-  catalogById: Record<string, ModRecord>;
-  rimSortDbs: RimSortDbs;
-  userRules: UserRulesFile;
+  outcome: BisectOutcome;
 }): BisectSession {
   const { session, outcome } = params;
   const universe = new Set(session.originalActiveIds);
@@ -93,17 +74,7 @@ export function stepBisectSession(params: {
 
   if (nextSuspects.length <= 1) {
     const culpritId = nextSuspects[0];
-    const finalBatch = sortLoadOrder({
-      activeIds: expandWithDependencies(
-        [...session.pinnedIds, ...(culpritId ? [culpritId] : [])],
-        universe,
-        params.catalogById
-      ),
-      catalogById: params.catalogById,
-      rimSortDbs: params.rimSortDbs,
-      userRules: params.userRules,
-      tieBreaker: 'preserveOrder',
-    }).sortedIds;
+    const finalBatch = prepareBatch([...session.pinnedIds, ...nextSuspects], universe, params);
 
     return {
       ...session,
@@ -118,18 +89,7 @@ export function stepBisectSession(params: {
 
   const nextHalfCount = Math.max(1, Math.ceil(nextSuspects.length / 2));
   const nextTestHalf = nextSuspects.slice(0, nextHalfCount);
-  const rawBatch = expandWithDependencies(
-    [...session.pinnedIds, ...nextTestHalf],
-    universe,
-    params.catalogById
-  );
-  const sorted = sortLoadOrder({
-    activeIds: rawBatch,
-    catalogById: params.catalogById,
-    rimSortDbs: params.rimSortDbs,
-    userRules: params.userRules,
-    tieBreaker: 'preserveOrder',
-  }).sortedIds;
+  const sorted = prepareBatch([...session.pinnedIds, ...nextTestHalf], universe, params);
 
   return {
     ...session,

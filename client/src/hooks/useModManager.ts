@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { insertMods, type Insertion } from '../utils/modDrop';
+import { CORE_ID, MOD_SOURCE_RANK, OFFICIAL_IDS } from '#shared';
+import { useLoadOrder } from './useLoadOrder';
+import { useModMeta } from './useModMeta';
+import { useModSelection } from './useModSelection';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type {
   AppSettings,
@@ -8,12 +13,12 @@ import type {
   ModListEntry,
   ModRecord,
   ModsConfigData,
-  ModUserMeta,
+  ModSource,
   RimSortDbStatus,
   UserRulesFile,
 } from '../types';
 
-export type FilterSource = 'all' | 'official' | 'local' | 'workshop';
+export type FilterSource = 'all' | ModSource;
 export type FilterHealth =
   | 'all'
   | 'issues'
@@ -49,22 +54,16 @@ export function useModManager() {
     activeMods: [],
     knownExpansions: [],
   });
-  const [activeIds, setActiveIds] = useState<string[]>([]);
-  const [undoStack, setUndoStack] = useState<string[][]>([]);
-  const [redoStack, setRedoStack] = useState<string[][]>([]);
+  const { reset, ...order } = useLoadOrder();
+  const { activeIds, commitActiveIds } = order;
 
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [userRules, setUserRules] = useState<UserRulesFile>({ rules: {}, ignoredMods: [] });
-  const [modMeta, setModMeta] = useState<Record<string, ModUserMeta>>({});
   const [modLists, setModLists] = useState<ModListEntry[]>([]);
   const [rimSortDbStatus, setRimSortDbStatus] = useState<RimSortDbStatus | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [bisect, setBisect] = useState<BisectSession | null>(null);
 
-  const [inspectedId, setInspectedId] = useState<string>('ludeon.rimworld');
-  const [selectedInactive, setSelectedInactive] = useState<Set<string>>(new Set());
-  const [selectedActive, setSelectedActive] = useState<Set<string>>(new Set());
-  const lastAnchorRef = useRef<{ list: 'active' | 'inactive'; id: string } | null>(null);
 
   const [filters, setFilters] = useState<ModManagerFilters>({
     search: '',
@@ -78,6 +77,8 @@ export function useModManager() {
     setToast({ kind, text });
   }, []);
 
+  const { modMeta, resetMeta, updateModMeta } = useModMeta(showToast);
+  const [inspectedId, setInspectedId] = useState<string>(CORE_ID);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 4000);
@@ -93,12 +94,10 @@ export function useModManager() {
       setMods(data.mods);
       setBrokenFolders(data.brokenFolders);
       setSavedConfig(data.modsConfig);
-      setActiveIds(data.modsConfig.activeMods);
-      setUndoStack([]);
-      setRedoStack([]);
+      reset(data.modsConfig.activeMods);
       setDiagnostics(data.diagnostics);
       setUserRules(data.userRules);
-      setModMeta(data.modMeta);
+      resetMeta(data.modMeta);
       setModLists(data.modLists);
       setRimSortDbStatus(data.rimSortDbStatus);
       setSettings(data.settings);
@@ -111,14 +110,14 @@ export function useModManager() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [reset, resetMeta]);
 
   useEffect(() => {
     void loadBootstrap();
   }, [loadBootstrap]);
 
   const catalogById = useMemo(() => {
-    const rank = { official: 0, local: 1, workshop: 2 };
+    const rank = MOD_SOURCE_RANK;
     const map: Record<string, ModRecord> = {};
     for (const mod of mods) {
       const prev = map[mod.packageIdLower];
@@ -129,65 +128,21 @@ export function useModManager() {
     return map;
   }, [mods]);
 
-  const diagTimerRef = useRef<number | null>(null);
-  const refreshDiagnostics = useCallback(async (ids: string[]) => {
-    try {
-      const res = await api.diagnostics(ids);
-      setDiagnostics(res);
-    } catch {
-      // ignore transient error
-    }
-  }, []);
-
   useEffect(() => {
     if (loading) return;
-    if (diagTimerRef.current) window.clearTimeout(diagTimerRef.current);
-    diagTimerRef.current = window.setTimeout(() => {
-      void refreshDiagnostics(activeIds);
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void api.diagnostics(activeIds).then((result) => {
+        if (!cancelled) setDiagnostics(result);
+      }).catch((error: Error) => {
+        if (!cancelled) showToast('error', error.message);
+      });
     }, 80);
     return () => {
-      if (diagTimerRef.current) window.clearTimeout(diagTimerRef.current);
+      cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [activeIds, userRules, loading, refreshDiagnostics]);
-
-  const commitActiveIds = useCallback((nextIds: string[]) => {
-    const normalized = nextIds.map((id) => id.toLowerCase());
-    setActiveIds((prev) => {
-      if (
-        prev.length === normalized.length &&
-        prev.every((v, idx) => v === normalized[idx])
-      ) {
-        return prev;
-      }
-      setUndoStack((u) => [...u.slice(-39), prev]);
-      setRedoStack([]);
-      return normalized;
-    });
-  }, []);
-
-  const undo = useCallback(() => {
-    setUndoStack((u) => {
-      if (u.length === 0) return u;
-      const prev = u[u.length - 1];
-      setActiveIds((curr) => {
-        setRedoStack((r) => [...r, curr]);
-        return prev;
-      });
-      return u.slice(0, -1);
-    });
-  }, []);
-
-  const redo = useCallback(() => {
-    setRedoStack((r) => {
-      if (r.length === 0) return r;
-      const next = r[r.length - 1];
-      setActiveIds((curr) => {
-        setUndoStack((u) => [...u, curr]);
-        return next;
-      });
-      return r.slice(0, -1);
-    });
-  }, []);
+  }, [activeIds, userRules, loading, mods, showToast]);
 
   const isDirty = useMemo(() => {
     if (activeIds.length !== savedConfig.activeMods.length) return true;
@@ -265,7 +220,7 @@ export function useModManager() {
       if (filters.inactiveSort === 'mtime') return mb.mtimeMs - ma.mtimeMs;
       if (filters.inactiveSort === 'size') return mb.sizeBytes - ma.sizeBytes;
       if (filters.inactiveSort === 'source') {
-        const r = { official: 0, local: 1, workshop: 2 };
+        const r = MOD_SOURCE_RANK;
         return r[ma.source] - r[mb.source] || ma.name.localeCompare(mb.name);
       }
       return ma.name.localeCompare(mb.name);
@@ -278,29 +233,12 @@ export function useModManager() {
     [activeIds, matchesFilter]
   );
 
-  const enableMods = useCallback(
-    (idsToEnable: string[]) => {
-      const add = idsToEnable.map((id) => id.toLowerCase()).filter((id) => !activeSet.has(id));
-      if (add.length === 0) return;
-      commitActiveIds([...activeIds, ...add]);
-      setSelectedInactive((prev) => {
-        const next = new Set(prev);
-        add.forEach((id) => next.delete(id));
-        return next;
-      });
-    },
-    [activeIds, activeSet, commitActiveIds]
-  );
+  const selection = useModSelection(filteredActiveIds, inactiveIds, setInspectedId);
 
-  const disableMods = useCallback(
-    (idsToDisable: string[]) => {
-      const removeSet = new Set(idsToDisable.map((id) => id.toLowerCase()));
-      commitActiveIds(activeIds.filter((id) => !removeSet.has(id)));
-      setSelectedActive((prev) => {
-        const next = new Set(prev);
-        removeSet.forEach((id) => next.delete(id));
-        return next;
-      });
+  const enableMods = useCallback(
+    (idsToEnable: string[], target?: Insertion) => {
+      const next = insertMods(activeIds, idsToEnable, target);
+      if (next !== activeIds) commitActiveIds(next);
     },
     [activeIds, commitActiveIds]
   );
@@ -355,52 +293,8 @@ export function useModManager() {
     [activeIds, commitActiveIds]
   );
 
-  const handleRowSelect = useCallback(
-    (
-      listType: 'active' | 'inactive',
-      idLower: string,
-      visibleIds: string[],
-      evt: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
-    ) => {
-      setInspectedId(idLower);
-      const setSelection = listType === 'active' ? setSelectedActive : setSelectedInactive;
-
-      if (evt.shiftKey && lastAnchorRef.current?.list === listType) {
-        const aIdx = visibleIds.indexOf(lastAnchorRef.current.id);
-        const bIdx = visibleIds.indexOf(idLower);
-        if (aIdx !== -1 && bIdx !== -1) {
-          const [start, end] = aIdx < bIdx ? [aIdx, bIdx] : [bIdx, aIdx];
-          setSelection(new Set(visibleIds.slice(start, end + 1)));
-          return;
-        }
-      }
-
-      if (evt.ctrlKey || evt.metaKey) {
-        setSelection((prev) => {
-          const next = new Set(prev);
-          if (next.has(idLower)) next.delete(idLower);
-          else next.add(idLower);
-          return next;
-        });
-        lastAnchorRef.current = { list: listType, id: idLower };
-        return;
-      }
-
-      setSelection(new Set([idLower]));
-      lastAnchorRef.current = { list: listType, id: idLower };
-    },
-    []
-  );
-
   const clearToOfficial = useCallback(() => {
-    const officials = [
-      'ludeon.rimworld',
-      'ludeon.rimworld.royalty',
-      'ludeon.rimworld.ideology',
-      'ludeon.rimworld.biotech',
-      'ludeon.rimworld.anomaly',
-      'ludeon.rimworld.odyssey',
-    ].filter((id) => Boolean(catalogById[id]));
+    const officials = OFFICIAL_IDS.filter((id) => Boolean(catalogById[id]));
     commitActiveIds(officials);
   }, [catalogById, commitActiveIds]);
 
@@ -416,7 +310,6 @@ export function useModManager() {
       setMods(data.mods);
       setBrokenFolders(data.brokenFolders);
       setSavedConfig(data.modsConfig);
-      setDiagnostics(data.diagnostics);
       setRimSortDbStatus(data.rimSortDbStatus);
       showToast('success', `Rescanned ${data.mods.length} mods from disk`);
     } catch (err) {
@@ -449,18 +342,6 @@ export function useModManager() {
     [showToast]
   );
 
-  const updateModMeta = useCallback(
-    async (idLower: string, patch: ModUserMeta) => {
-      const next = { ...modMeta, [idLower]: patch };
-      if (patch.tags.length === 0 && !patch.notes && !patch.color) {
-        delete next[idLower];
-      }
-      const saved = await api.saveModMeta(next);
-      setModMeta(saved);
-    },
-    [modMeta]
-  );
-
   return {
     loading,
     error,
@@ -472,18 +353,12 @@ export function useModManager() {
     brokenFolders,
     savedConfig,
     setSavedConfig,
-    activeIds,
+    ...order,
     inactiveIds,
     filteredActiveIds,
     activeSet,
     isDirty,
-    canUndo: undoStack.length > 0,
-    canRedo: redoStack.length > 0,
-    undo,
-    redo,
-    commitActiveIds,
     enableMods,
-    disableMods,
     moveActiveBlock,
     reorderActiveSingle,
     clearToOfficial,
@@ -503,11 +378,7 @@ export function useModManager() {
     setBisect,
     inspectedId,
     setInspectedId,
-    selectedInactive,
-    setSelectedInactive,
-    selectedActive,
-    setSelectedActive,
-    handleRowSelect,
+    ...selection,
     filters,
     setFilters,
     refreshAll,
