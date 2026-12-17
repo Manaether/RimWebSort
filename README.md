@@ -7,7 +7,7 @@ A local web-based RimWorld mod manager built to replace RimSort.
 Double-click `start-rimwebsort.bat`, or run from PowerShell:
 
 ```powershell
-cd C:\Users\<username>\Documents\Antigravity\Rimworld\RimWebSort
+cd ./RimWebSort
 npm.cmd install
 npm.cmd run build
 npm.cmd start
