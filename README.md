@@ -10,9 +10,10 @@ with steam_api64.dll.
 
 ## Quick Start
 
-Double-click `start-rimwebsort.bat`, or run these commands from the project root in PowerShell:
+Double-click `start-rimwebsort.bat`, or open PowerShell in the folder containing the `RimWebSort` directory and run
 
 ```powershell
+cd ./RimWebSort
 npm.cmd install
 npm.cmd run build
 npm.cmd start
