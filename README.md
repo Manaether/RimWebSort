@@ -69,3 +69,13 @@ build. Production serves both on 4173. Rebuild after changing source files.
 - `client/src/hooks/` owns editor state. The services coordinate API calls.
 - Vitest covers client, server and shared modules. Python tests use simulated
   callbacks and do not require Steam.
+
+## Contributing and resuming work
+
+Read [AGENTS.md](AGENTS.md) for project architecture, safety rules, verification
+commands and Swarm coordination. [ROADMAP.md](ROADMAP.md) contains prioritized
+feature work; [PROGRESS.md](PROGRESS.md) is the short handoff for the next
+session. Reusable project workflows are in .agents/skills: swarm-implement,
+swarm-audit, swarm-review, swarm-test, swarm-release, swarm-research and
+session-handoff. GitHub Actions run checks on pull requests, build the app on
+main and prepare a Windows release when a version tag is pushed.

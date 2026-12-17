@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swarm Release"
+  short_description: "Prepare and verify project releases"
+  default_prompt: "Use $swarm-release to prepare the requested RimWebSort release."

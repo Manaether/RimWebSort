@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish Windows release
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Check release tag matches package version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:RELEASE_TAG -ne "v$version") {
+            throw "Release tag $env:RELEASE_TAG must match package version v$version."
+          }
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: npm ci
+      - name: Type check
+        run: npm.cmd run typecheck
+      - name: Run test suite
+        run: npm.cmd test
+      - name: Test simulated Steamworks callbacks
+        run: py -3 -B server/scripts/test_steamworks_ugc.py
+      - name: Build production app
+        run: npm.cmd run build
+      - name: Package portable Windows app
+        id: package
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          $stage = Join-Path $PWD 'release/RimWebSort'
+          New-Item -ItemType Directory -Force -Path "$stage/dist/client", "$stage/dist/server", "$stage/server/scripts" | Out-Null
+          Copy-Item 'dist/client/*' "$stage/dist/client" -Recurse -Force
+          Copy-Item 'dist/server/*' "$stage/dist/server" -Recurse -Force
+          Copy-Item 'server/scripts/steamworks_ugc.py', 'server/scripts/install-todds.mjs' "$stage/server/scripts" -Force
+          Copy-Item 'package.json', 'package-lock.json', 'README.md', 'start-rimwebsort.bat' $stage -Force
+          $archive = Join-Path $PWD "RimWebSort-$env:RELEASE_TAG-windows.zip"
+          Compress-Archive -Path $stage -DestinationPath $archive -Force
+          "archive=$archive" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          RELEASE_ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          gh release view $env:RELEASE_TAG --repo $env:GH_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:RELEASE_TAG $env:RELEASE_ARCHIVE --repo $env:GH_REPOSITORY --clobber
+          } else {
+            gh release create $env:RELEASE_TAG $env:RELEASE_ARCHIVE --repo $env:GH_REPOSITORY --title "RimWebSort $env:RELEASE_TAG" --generate-notes
+          }

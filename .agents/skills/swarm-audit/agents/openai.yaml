@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swarm Audit"
+  short_description: "Audit architecture, safety and maintainability"
+  default_prompt: "Use $swarm-audit to inspect the requested RimWebSort areas and report evidence-backed improvements."

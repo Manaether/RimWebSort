@@ -6,7 +6,7 @@ This is the implementation backlog for the next development cycles. The 44 numbe
 
 Copy this prompt into the next session.
 
-> Read ROADMAP.md and the applicable repository instructions. Start implementing the first unfinished milestone in Swarm mode with up to four agents including the lead. Check the current code and working tree first. Divide ownership using the plan below, implement and test the changes, and update this file with completed items, remaining work and blockers. Use temporary mod libraries and mocked Steam operations for tests. Leave my installed mods, saves and subscriptions untouched.
+> Read AGENTS.md, PROGRESS.md and ROADMAP.md, then check the current branch and working tree. Use $swarm-implement to start the first unfinished milestone, with up to three agents plus the lead and non-overlapping file ownership. Follow the first assignment below, verify acceptance checks with temporary mod libraries and mocked Steam operations, then update ROADMAP.md, PROGRESS.md and CHANGELOG.md. Leave installed mods, saves and subscriptions untouched.
 
 **Starting point** — The app already supports bidirectional dragging, undo/redo, saved lists, save imports, dependency diagnostics, sorting, individual Workshop freezing, Steam subscriptions, log analysis, bisecting and reversible todds conversion. Each task describes the remaining improvement.
 
@@ -152,7 +152,7 @@ Record skipped checks, especially the optional real todds integration test. Upda
 ### Current handoff
 
 - **Completed** — Planning only. All roadmap items are open.
-- **Next** — M1 first Swarm assignment.
+- **Next** — M1 first Swarm assignment using $swarm-implement. Read AGENTS.md and PROGRESS.md first.
 - **Open decisions** — Snapshot retention and storage limits, remote database sources, and the opt-in policy for automatic actions. These do not block the first assignment.
 
 ## Reference material

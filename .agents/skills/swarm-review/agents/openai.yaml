@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swarm Review"
+  short_description: "Review diffs for actionable defects"
+  default_prompt: "Use $swarm-review to review the current changes against the requested base."

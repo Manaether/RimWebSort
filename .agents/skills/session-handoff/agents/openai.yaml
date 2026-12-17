@@ -1,0 +1,4 @@
+interface:
+  display_name: "Session Handoff"
+  short_description: "Record state and a precise next step"
+  default_prompt: "Use $session-handoff to update PROGRESS.md for the next session."

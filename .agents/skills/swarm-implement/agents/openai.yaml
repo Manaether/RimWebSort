@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swarm Implement"
+  short_description: "Implement roadmap features with coordinated work"
+  default_prompt: "Use $swarm-implement to implement the next unfinished ROADMAP.md feature."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swarm Test"
+  short_description: "Run relevant checks and report verified results"
+  default_prompt: "Use $swarm-test to choose and run the relevant checks for this change."

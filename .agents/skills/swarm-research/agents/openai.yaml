@@ -1,0 +1,4 @@
+interface:
+  display_name: "Swarm Research"
+  short_description: "Research feature options with linked evidence"
+  default_prompt: "Use $swarm-research to investigate this RimWebSort feature question and recommend next steps."
