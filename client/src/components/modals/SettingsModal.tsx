@@ -1,0 +1,166 @@
+import React, { useState } from 'react';
+import { FolderOpen, Save } from 'lucide-react';
+import { api } from '../../api';
+import type { AppSettings } from '../../types';
+import { ModalShell } from './ModalShell';
+
+interface SettingsModalProps {
+  settings: AppSettings;
+  onSaved: (next: AppSettings) => Promise<void>;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSaved, onClose }) => {
+  const [form, setForm] = useState<AppSettings>(settings);
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const saved = await api.saveSettings(form);
+      await onSaved(saved);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      title="Settings & Paths"
+      subtitle="Auto-detected RimWorld, Steam Workshop, and RimSort paths."
+      maxWidth="max-w-2xl"
+      onClose={onClose}
+      footer={
+        <>
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
+            style={{ borderColor: 'var(--border-strong)' }}
+          >
+            Cancel
+          </button>
+          <button
+            disabled={saving}
+            onClick={() => void handleSave()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+          >
+            <Save className="w-3.5 h-3.5" />
+            Save & Rescan
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-xs">
+        <Field
+          label="RimWorld Install Path"
+          value={form.rimWorldPath}
+          onChange={(v) => setForm({ ...form, rimWorldPath: v })}
+        />
+        <Field
+          label="Steam Workshop Content (294100)"
+          value={form.workshopPath}
+          onChange={(v) => setForm({ ...form, workshopPath: v })}
+        />
+        <Field
+          label="Local Mods Folder"
+          value={form.localModsPath}
+          onChange={(v) => setForm({ ...form, localModsPath: v })}
+        />
+        <Field
+          label="ModsConfig.xml Path"
+          value={form.configPath}
+          onChange={(v) => setForm({ ...form, configPath: v })}
+        />
+        <Field
+          label="Saves Folder (.rws)"
+          value={form.savesPath}
+          onChange={(v) => setForm({ ...form, savesPath: v })}
+        />
+        <Field
+          label="Player.log Path"
+          value={form.playerLogPath}
+          onChange={(v) => setForm({ ...form, playerLogPath: v })}
+        />
+        <Field
+          label="RimSort Data Folder (Read-Only Interop)"
+          value={form.rimSortDataPath}
+          onChange={(v) => setForm({ ...form, rimSortDataPath: v })}
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.useRimSortDbs}
+              onChange={(e) => setForm({ ...form, useRimSortDbs: e.target.checked })}
+            />
+            <span>Use RimSort Community/Steam/NVW DBs</span>
+          </label>
+
+          <div className="flex items-center gap-2">
+            <span style={{ color: 'var(--text-secondary)' }}>Launch via:</span>
+            <select
+              value={form.launchMode}
+              onChange={(e) => setForm({ ...form, launchMode: e.target.value as 'steam' | 'exe' })}
+              className="px-2 py-1 rounded border"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <option value="steam">Steam Protocol</option>
+              <option value="exe">RimWorldWin64.exe</option>
+            </select>
+          </div>
+        </div>
+
+        <Field
+          label="Launch Arguments (e.g. -quicktest -logfile ...)"
+          value={form.launchArgs}
+          onChange={(v) => setForm({ ...form, launchArgs: v })}
+        />
+
+        <div className="pt-2 flex flex-wrap gap-2">
+          <span className="w-full font-semibold" style={{ color: 'var(--text-muted)' }}>
+            Quick Open Folders
+          </span>
+          {(
+            [
+              ['config', 'Config/'],
+              ['saves', 'Saves/'],
+              ['localMods', 'Local Mods/'],
+              ['workshop', 'Workshop/'],
+            ] as const
+          ).map(([kind, label]) => (
+            <button
+              key={kind}
+              onClick={() => void api.openFolder(kind)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+const Field: React.FC<{ label: string; value: string; onChange: (v: string) => void }> = ({
+  label,
+  value,
+  onChange,
+}) => (
+  <label className="block space-y-1">
+    <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+      {label}
+    </span>
+    <input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full px-2.5 py-1.5 rounded border font-mono text-[11px] outline-none"
+      style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+    />
+  </label>
+);
