@@ -122,6 +122,31 @@ export const api = {
     request<{ ok: boolean }>(`/api/actions/local-mod/${encodeURIComponent(folderName)}`, {
       method: 'DELETE',
     }),
+  deleteMod: (payload: {
+    source: 'local' | 'workshop';
+    folderName: string;
+    openSteamPage?: boolean;
+    skipRescan?: boolean;
+  }) =>
+    request<{ ok: boolean; deletedPath: string; openedSteam: boolean }>('/api/actions/delete-mod', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  steamUgc: (payload: {
+    action: 'unsubscribe' | 'subscribe';
+    workshopIds: string[];
+    deleteLocalFolder?: boolean;
+    skipRescan?: boolean;
+  }) =>
+    request<{
+      ok: boolean;
+      action: 'unsubscribe' | 'subscribe';
+      results: Array<{ workshopId: string; ok: boolean; failed: boolean; timedOut: boolean }>;
+      deletedFolders: string[];
+    }>('/api/actions/steam-ugc', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   launchGame: () => request<{ ok: boolean; mode: string }>('/api/actions/launch-game', { method: 'POST' }),
 
   getPlayerLog: () => request<ParsedLogResult>('/api/logs/player'),

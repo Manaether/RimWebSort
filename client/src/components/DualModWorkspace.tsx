@@ -6,8 +6,10 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpToLine,
+  CloudOff,
   Eraser,
   RotateCcw,
+  Trash2,
   Wand2,
 } from 'lucide-react';
 import type {
@@ -18,6 +20,7 @@ import type {
 } from '../types';
 import { ModListPane } from './ModListPane';
 import { InspectorPane } from './InspectorPane';
+import { BulkDeleteModal } from './modals/BulkDeleteModal';
 
 interface DualModWorkspaceProps {
   activeIds: string[];
@@ -76,8 +79,46 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
     requested: string[];
     dependents: string[];
   } | null>(null);
+  const [bulkDeleteState, setBulkDeleteState] = useState<{
+    mode: 'unsubscribe' | 'delete';
+    mods: ModRecord[];
+    skippedOfficialCount: number;
+  } | null>(null);
 
   const activeSet = React.useMemo(() => new Set(activeIds), [activeIds]);
+
+  const openBulkModal = (selectedIds: Set<string>, mode: 'unsubscribe' | 'delete') => {
+    const targetMods: ModRecord[] = [];
+    let skippedOfficialCount = 0;
+    for (const id of selectedIds) {
+      const m = catalogById[id];
+      if (!m) continue;
+      if (m.source === 'official') {
+        skippedOfficialCount++;
+      } else if (mode === 'unsubscribe') {
+        if (m.source === 'workshop') targetMods.push(m);
+      } else {
+        targetMods.push(m);
+      }
+    }
+    if (targetMods.length === 0) return;
+    setBulkDeleteState({ mode, mods: targetMods, skippedOfficialCount });
+  };
+
+  const countSelectedSources = (selectedIds: Set<string>) => {
+    let workshopCount = 0;
+    let deletableCount = 0;
+    for (const id of selectedIds) {
+      const m = catalogById[id];
+      if (!m || m.source === 'official') continue;
+      deletableCount++;
+      if (m.source === 'workshop') workshopCount++;
+    }
+    return { workshopCount, deletableCount };
+  };
+
+  const inactiveCounts = countSelectedSources(selectedInactive);
+  const activeCounts = countSelectedSources(selectedActive);
 
   const requestDisable = (ids: string[]) => {
     const reqSet = new Set(ids.map((i) => i.toLowerCase()));
@@ -112,6 +153,32 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
         emptyMessage="No inactive mods match the current filters."
         onSelect={onSelectInactive}
         onDoubleClick={(id) => onEnableMods([id])}
+        headerActions={
+          inactiveCounts.deletableCount > 0 ? (
+            <div className="flex items-center gap-1">
+              {inactiveCounts.workshopCount > 0 && (
+                <button
+                  onClick={() => openBulkModal(selectedInactive, 'unsubscribe')}
+                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer btn-transition"
+                  style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
+                  title="Unsubscribe selected inactive Workshop mods via Steam"
+                >
+                  <CloudOff className="w-3 h-3" />
+                  Unsubscribe ({inactiveCounts.workshopCount})
+                </button>
+              )}
+              <button
+                onClick={() => openBulkModal(selectedInactive, 'delete')}
+                className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer btn-transition"
+                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                title="Delete selected inactive mod folders from disk"
+              >
+                <Trash2 className="w-3 h-3" />
+                Delete ({inactiveCounts.deletableCount})
+              </button>
+            </div>
+          ) : undefined
+        }
       />
 
       <div className="flex lg:flex-col items-center justify-center gap-1.5 py-1">
@@ -173,6 +240,28 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
         onReorder={onReorderSingle}
         headerActions={
           <div className="flex items-center gap-1">
+            {activeCounts.workshopCount > 0 && (
+              <button
+                onClick={() => openBulkModal(selectedActive, 'unsubscribe')}
+                className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer btn-transition"
+                style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
+                title="Unsubscribe selected active Workshop mods via Steam"
+              >
+                <CloudOff className="w-3 h-3" />
+                Unsubscribe ({activeCounts.workshopCount})
+              </button>
+            )}
+            {activeCounts.deletableCount > 0 && (
+              <button
+                onClick={() => openBulkModal(selectedActive, 'delete')}
+                className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer btn-transition"
+                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                title="Delete selected active mod folders from disk"
+              >
+                <Trash2 className="w-3 h-3" />
+                Delete ({activeCounts.deletableCount})
+              </button>
+            )}
             {transitiveCount > 0 && (
               <button
                 onClick={() => onEnableMods(diagnostics!.transitiveInactiveDeps)}
@@ -223,6 +312,7 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
         onInspect={onInspect}
         onEnableMods={onEnableMods}
         onDisableMods={requestDisable}
+        onForceDisable={onDisableMods}
         onUpdateUserRules={onUpdateUserRules}
         onUpdateModMeta={onUpdateModMeta}
         onRefresh={onRefresh}
@@ -281,6 +371,20 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {bulkDeleteState && (
+        <BulkDeleteModal
+          mode={bulkDeleteState.mode}
+          mods={bulkDeleteState.mods}
+          skippedOfficialCount={bulkDeleteState.skippedOfficialCount}
+          activeSet={activeSet}
+          dependentsByMod={diagnostics?.dependentsByMod || {}}
+          catalogById={catalogById}
+          onDisableMods={onDisableMods}
+          onRefresh={onRefresh}
+          onClose={() => setBulkDeleteState(null)}
+          onToast={onToast}
+        />
       )}
     </main>
   );

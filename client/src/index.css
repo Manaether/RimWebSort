@@ -19,6 +19,9 @@
   --danger-bg: rgba(239, 91, 91, 0.12);
   --warning: #eab308;
   --warning-bg: rgba(234, 179, 8, 0.12);
+  --outdated-row-bg: rgba(234, 179, 8, 0.085);
+  --outdated-row-accent: rgba(234, 179, 8, 0.55);
+  --outdated-row-text: #f3d27a;
   --success: #34d399;
   --success-bg: rgba(52, 211, 153, 0.12);
   --info: #38bdf8;
@@ -45,6 +48,9 @@
   --danger-bg: rgba(220, 38, 38, 0.1);
   --warning: #b45309;
   --warning-bg: rgba(180, 83, 9, 0.1);
+  --outdated-row-bg: rgba(234, 179, 8, 0.14);
+  --outdated-row-accent: rgba(180, 83, 9, 0.55);
+  --outdated-row-text: #854d0e;
   --success: #059669;
   --success-bg: rgba(5, 150, 105, 0.1);
   --info: #0284c7;

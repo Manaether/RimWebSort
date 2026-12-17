@@ -59,6 +59,7 @@ export const ModRow: React.FC<ModRowProps> = ({
     isDragging,
   } = useSortable({ id: idLower, disabled: !sortable });
 
+  const isOutdated = versionStatus === 'outdated';
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -67,8 +68,11 @@ export const ModRow: React.FC<ModRowProps> = ({
       ? 'var(--bg-selected)'
       : isInspected
         ? 'var(--bg-hover)'
-        : 'transparent',
+        : isOutdated
+          ? 'var(--outdated-row-bg)'
+          : 'transparent',
     borderColor: isInspected ? 'var(--accent)' : 'var(--border-subtle)',
+    boxShadow: isOutdated ? 'inset 2px 0 0 var(--outdated-row-accent)' : undefined,
   };
 
   const hasError = issues.some((i) => i.severity === 'error');
@@ -120,7 +124,9 @@ export const ModRow: React.FC<ModRowProps> = ({
             ? 'var(--danger)'
             : hasError
               ? 'var(--danger)'
-              : 'var(--text-primary)',
+              : isOutdated
+                ? 'var(--outdated-row-text)'
+                : 'var(--text-primary)',
         }}
         title={mod ? `${mod.name} (${mod.packageId})` : idLower}
       >

@@ -197,6 +197,7 @@ export const App: React.FC = () => {
             }
           }}
           onInspect={mgr.setInspectedId}
+          onRefresh={mgr.refreshAll}
           onClose={() => setModal(null)}
           onToast={mgr.showToast}
         />

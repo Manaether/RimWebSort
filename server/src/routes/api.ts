@@ -19,6 +19,7 @@ import { runDiagnostics } from '../engine/diagnostics.js';
 import { sortLoadOrder } from '../engine/sorter.js';
 import { parsePlayerLog } from '../engine/logAnalyzer.js';
 import { startBisectSession, stepBisectSession } from '../engine/bisect.js';
+import { runSteamUgcAction } from '../engine/steamworks.js';
 import type {
   AppSettings,
   BrokenModFolder,
@@ -615,6 +616,116 @@ export function createApiRouter(store: DataStore): Router {
     fs.cpSync(mod.path, destPath, { recursive: true, force: true });
     rebuildCache();
     res.json({ ok: true, destPath });
+  });
+
+  router.post('/actions/delete-mod', (req: Request, res: Response) => {
+    const schema = z.object({
+      source: z.enum(['local', 'workshop']),
+      folderName: z.string().min(1),
+      openSteamPage: z.boolean().optional(),
+      skipRescan: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const { source, folderName, openSteamPage, skipRescan } = parsed.data;
+    if (path.basename(folderName) !== folderName || folderName === '.' || folderName === '..') {
+      res.status(400).json({ error: 'Invalid folder name' });
+      return;
+    }
+    if (source === 'workshop' && !/^\d+$/.test(folderName)) {
+      res.status(400).json({ error: 'Invalid Workshop ID folder name' });
+      return;
+    }
+
+    const settings = store.getSettings();
+    const rootDir = source === 'local' ? settings.localModsPath : settings.workshopPath;
+    if (!rootDir) {
+      res.status(400).json({ error: 'Mod root directory is not configured' });
+      return;
+    }
+    const target = path.join(rootDir, folderName);
+    if (!isWithinRoot(target, rootDir) || path.resolve(target) === path.resolve(rootDir)) {
+      res.status(403).json({ error: 'Target path outside allowed mod root' });
+      return;
+    }
+    if (!fs.existsSync(target)) {
+      res.status(404).json({ error: 'Mod folder not found' });
+      return;
+    }
+
+    fs.rmSync(target, { recursive: true, force: true });
+    let openedSteam = false;
+    if (openSteamPage && source === 'workshop') {
+      openPathWithShell(`steam://url/CommunityFilePage/${folderName}`);
+      openedSteam = true;
+    }
+    if (!skipRescan) {
+      rebuildCache();
+    }
+    res.json({ ok: true, deletedPath: target, openedSteam });
+  });
+
+  router.post('/actions/steam-ugc', async (req: Request, res: Response) => {
+    const schema = z.object({
+      action: z.enum(['unsubscribe', 'subscribe']),
+      workshopIds: z.array(z.string().regex(/^\d+$/)).min(1).max(100),
+      deleteLocalFolder: z.boolean().optional(),
+      skipRescan: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+
+    const settings = store.getSettings();
+    const ugcRes = await runSteamUgcAction({
+      rimWorldPath: settings.rimWorldPath,
+      action: parsed.data.action,
+      workshopIds: parsed.data.workshopIds,
+    });
+
+    if (!ugcRes.ok) {
+      res.status(503).json({
+        error: ugcRes.error || 'Steamworks action failed — make sure Steam is running',
+        results: ugcRes.results || [],
+      });
+      return;
+    }
+
+    const deletedFolders: string[] = [];
+    if (
+      parsed.data.action === 'unsubscribe' &&
+      parsed.data.deleteLocalFolder !== false &&
+      settings.workshopPath
+    ) {
+      for (const r of ugcRes.results || []) {
+        if (!r.ok) continue;
+        const target = path.join(settings.workshopPath, r.workshopId);
+        if (
+          isWithinRoot(target, settings.workshopPath) &&
+          path.resolve(target) !== path.resolve(settings.workshopPath) &&
+          fs.existsSync(target)
+        ) {
+          fs.rmSync(target, { recursive: true, force: true });
+          deletedFolders.push(r.workshopId);
+        }
+      }
+    }
+
+    if (deletedFolders.length > 0 && !parsed.data.skipRescan) {
+      rebuildCache();
+    }
+
+    res.json({
+      ok: true,
+      action: parsed.data.action,
+      results: ugcRes.results || [],
+      deletedFolders,
+    });
   });
 
   router.delete('/actions/local-mod/:folderName', (req: Request, res: Response) => {

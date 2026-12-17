@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Check,
+  CloudOff,
   Copy,
   ExternalLink,
   FileCode2,
@@ -32,6 +33,7 @@ interface InspectorPaneProps {
   onInspect: (id: string) => void;
   onEnableMods: (ids: string[]) => void;
   onDisableMods: (ids: string[]) => void;
+  onForceDisable?: (ids: string[]) => void;
   onUpdateUserRules: (rules: UserRulesFile) => Promise<void>;
   onUpdateModMeta: (idLower: string, meta: ModUserMeta) => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -57,6 +59,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
   onInspect,
   onEnableMods,
   onDisableMods,
+  onForceDisable,
   onUpdateUserRules,
   onUpdateModMeta,
   onRefresh,
@@ -67,7 +70,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
   const [tagInput, setTagInput] = useState('');
   const [ruleDirection, setRuleDirection] = useState<'loadAfter' | 'loadBefore'>('loadAfter');
   const [ruleTarget, setRuleTarget] = useState('');
-  const [confirmDeleteLocal, setConfirmDeleteLocal] = useState(false);
+  const [confirmActionMode, setConfirmActionMode] = useState<null | 'unsubscribe' | 'delete'>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const mod = catalogById[inspectedId];
   const issues = diagnostics?.issuesByMod[inspectedId] || [];
@@ -173,14 +177,59 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
     }
   };
 
-  const handleDeleteLocal = async () => {
+  const handleUnsubscribeDirect = async (deleteLocalFolder: boolean) => {
+    if (mod.source !== 'workshop') return;
+    setDeleting(true);
     try {
-      await api.deleteLocalMod(mod.folderName);
-      setConfirmDeleteLocal(false);
-      onToast('success', `Deleted local mod folder ${mod.folderName}`);
+      const res = await api.steamUgc({
+        action: 'unsubscribe',
+        workshopIds: [mod.folderName],
+        deleteLocalFolder,
+      });
+      setConfirmActionMode(null);
+      if (
+        deleteLocalFolder &&
+        isActive &&
+        (!mod.duplicatePaths || mod.duplicatePaths.length <= 1)
+      ) {
+        (onForceDisable || onDisableMods)([inspectedId]);
+      }
+      onToast(
+        'success',
+        `Unsubscribed from ${mod.name} via Steam (${res.deletedFolders.length ? 'folder removed' : 'Steam synced'})`
+      );
       await onRefresh();
     } catch (err) {
       onToast('error', (err as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteMod = async (openSteamPage: boolean) => {
+    if (mod.source === 'official') return;
+    setDeleting(true);
+    try {
+      const res = await api.deleteMod({
+        source: mod.source,
+        folderName: mod.folderName,
+        openSteamPage,
+      });
+      setConfirmActionMode(null);
+      if (isActive && (!mod.duplicatePaths || mod.duplicatePaths.length <= 1)) {
+        (onForceDisable || onDisableMods)([inspectedId]);
+      }
+      onToast(
+        'success',
+        res.openedSteam
+          ? `Deleted folder and opened Steam page for ${mod.name} (click Unsubscribe in Steam)`
+          : `Deleted ${mod.source} mod folder ${mod.folderName}`
+      );
+      await onRefresh();
+    } catch (err) {
+      onToast('error', (err as Error).message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -329,15 +378,35 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               Freeze
             </button>
           )}
-          {mod.source === 'local' && (
+          {mod.source === 'workshop' && (
             <button
-              onClick={() => setConfirmDeleteLocal(true)}
+              onClick={() => setConfirmActionMode('unsubscribe')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border cursor-pointer hover:brightness-110"
+              style={{
+                backgroundColor: 'var(--warning-bg)',
+                borderColor: 'transparent',
+                color: 'var(--warning)',
+              }}
+              title="Unsubscribe from this mod via Steam"
+            >
+              <CloudOff className="w-3 h-3" />
+              Unsubscribe
+            </button>
+          )}
+          {(mod.source === 'local' || mod.source === 'workshop') && (
+            <button
+              onClick={() => setConfirmActionMode('delete')}
               className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border cursor-pointer hover:brightness-110"
               style={{
                 backgroundColor: 'var(--danger-bg)',
                 borderColor: 'transparent',
                 color: 'var(--danger)',
               }}
+              title={
+                mod.source === 'workshop'
+                  ? 'Delete local Workshop folder from disk'
+                  : 'Delete local mod folder'
+              }
             >
               <Trash2 className="w-3 h-3" />
               Delete
@@ -554,16 +623,37 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                               Enable
                             </button>
                           ) : (
-                            <a
-                              href={wsUrl || searchUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold"
-                              style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              {wsUrl ? 'Workshop' : 'Search'}
-                            </a>
+                            <div className="flex items-center gap-1">
+                              {(dep.workshopId || missingInfo?.workshopId) && (
+                                <button
+                                  onClick={async () => {
+                                    const wsId = (dep.workshopId || missingInfo?.workshopId)!;
+                                    try {
+                                      await api.steamUgc({ action: 'subscribe', workshopIds: [wsId] });
+                                      onToast('success', `Subscribed to ${dep.displayName || dep.packageId} in Steam`);
+                                      await onRefresh();
+                                    } catch (err) {
+                                      onToast('error', (err as Error).message);
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
+                                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                                  title="Subscribe directly in Steam client"
+                                >
+                                  Subscribe
+                                </button>
+                              )}
+                              <a
+                                href={wsUrl || searchUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold"
+                                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                {wsUrl ? 'Workshop' : 'Search'}
+                              </a>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -764,31 +854,131 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
         )}
       </div>
 
-      {confirmDeleteLocal && (
+      {confirmActionMode && mod.source !== 'official' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div
-            className="w-full max-w-sm rounded-lg border p-4 space-y-3"
+            className="w-full max-w-md rounded-lg border p-4 space-y-3 shadow-2xl"
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
           >
-            <h4 className="text-sm font-semibold">Delete Local Mod Copy?</h4>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Permanently delete <code className="font-mono">{mod.folderName}</code> from local Mods/?
-            </p>
-            <div className="flex justify-end gap-2">
+            <h4 className="text-sm font-semibold">
+              {mod.source === 'local'
+                ? 'Delete Local Mod Copy?'
+                : confirmActionMode === 'unsubscribe'
+                  ? 'Unsubscribe Workshop Mod?'
+                  : 'Delete Workshop Mod Folder?'}
+            </h4>
+
+            <div className="text-xs space-y-1.5" style={{ color: 'var(--text-secondary)' }}>
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>{mod.name}</strong> ·{' '}
+                {formatBytes(mod.sizeBytes)}
+              </div>
+              <div className="font-mono text-[11px] break-all" style={{ color: 'var(--text-muted)' }}>
+                {mod.path}
+              </div>
+              {mod.source === 'workshop' && (
+                <p>
+                  {confirmActionMode === 'unsubscribe' ? (
+                    <>
+                      <strong>Unsubscribe in Steam</strong> sends an unsubscribe request directly to
+                      your running Steam client (just like RimSort/RimPy), or you can delete the
+                      local folder immediately too.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Delete Folder</strong> removes the local Workshop folder from disk
+                      without unsubscribing (Steam may re-download it unless you also unsubscribe).
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+
+            {dependents.length > 0 && (
+              <div
+                className="rounded border p-2 text-[11px]"
+                style={{ backgroundColor: 'var(--warning-bg)', borderColor: 'transparent', color: 'var(--warning)' }}
+              >
+                Warning: {dependents.length} active mod(s) depend on this mod:{' '}
+                {dependents
+                  .slice(0, 4)
+                  .map((id) => catalogById[id]?.name || id)
+                  .join(', ')}
+                {dependents.length > 4 ? ` (+${dependents.length - 4} more)` : ''}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {mod.source === 'workshop' && workshopWebUrl && (
+                <a
+                  href={workshopWebUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mr-auto inline-flex items-center gap-1 text-xs underline"
+                  style={{ color: 'var(--info)' }}
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Browser Page
+                </a>
+              )}
               <button
-                onClick={() => setConfirmDeleteLocal(false)}
+                disabled={deleting}
+                onClick={() => setConfirmActionMode(null)}
                 className="px-3 py-1.5 rounded text-xs border cursor-pointer"
                 style={{ borderColor: 'var(--border-strong)' }}
               >
                 Cancel
               </button>
-              <button
-                onClick={() => void handleDeleteLocal()}
-                className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
-              >
-                Delete Folder
-              </button>
+              {mod.source === 'workshop' ? (
+                confirmActionMode === 'unsubscribe' ? (
+                  <>
+                    <button
+                      disabled={deleting}
+                      onClick={() => void handleUnsubscribeDirect(true)}
+                      className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                    >
+                      Unsubscribe &amp; Delete Folder
+                    </button>
+                    <button
+                      disabled={deleting}
+                      onClick={() => void handleUnsubscribeDirect(false)}
+                      className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
+                    >
+                      {deleting ? 'Unsubscribing...' : 'Unsubscribe in Steam'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      disabled={deleting}
+                      onClick={() => void handleUnsubscribeDirect(true)}
+                      className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
+                    >
+                      Unsubscribe &amp; Delete Folder
+                    </button>
+                    <button
+                      disabled={deleting}
+                      onClick={() => void handleDeleteMod(false)}
+                      className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                    >
+                      {deleting ? 'Deleting...' : 'Delete Folder'}
+                    </button>
+                  </>
+                )
+              ) : (
+                <button
+                  disabled={deleting}
+                  onClick={() => void handleDeleteMod(false)}
+                  className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                >
+                  {deleting ? 'Deleting...' : 'Delete Folder'}
+                </button>
+              )}
             </div>
           </div>
         </div>
