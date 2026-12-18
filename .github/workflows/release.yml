@@ -61,8 +61,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage/dist/client", "$stage/dist/server", "$stage/server/scripts" | Out-Null
           Copy-Item 'dist/client/*' "$stage/dist/client" -Recurse -Force
           Copy-Item 'dist/server/*' "$stage/dist/server" -Recurse -Force
-          Copy-Item 'server/scripts/steamworks_ugc.py', 'server/scripts/install-todds.mjs' "$stage/server/scripts" -Force
-          Copy-Item 'package.json', 'package-lock.json', 'README.md', 'start-rimwebsort.bat' $stage -Force
+          Copy-Item 'dist/shared' "$stage/dist" -Recurse -Force
+          Copy-Item 'server/scripts/steamworks_ugc.py', 'server/scripts/install-todds.mjs', 'server/scripts/update-app.mjs' "$stage/server/scripts" -Force
+          Copy-Item 'package.json', 'package-lock.json', 'README.md', 'install-rimwebsort.bat', 'start-rimwebsort.bat' $stage -Force
           $archive = Join-Path $PWD "RimWebSort-$env:RELEASE_TAG-windows.zip"
           Compress-Archive -Path $stage -DestinationPath $archive -Force
           "archive=$archive" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

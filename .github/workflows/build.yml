@@ -32,5 +32,6 @@ jobs:
           path: |
             dist/client
             dist/server
+            dist/shared
           if-no-files-found: error
           retention-days: 14

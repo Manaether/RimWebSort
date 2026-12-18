@@ -13,6 +13,7 @@
     "#manifest": "./package.json"
   },
   "scripts": {
+    "update:app": "node server/scripts/update-app.mjs",
     "install:todds": "node server/scripts/install-todds.mjs",
     "dev": "concurrently -k -n SERVER,CLIENT -c cyan,amber \"tsx watch --conditions=development server/src/index.ts --dev\" \"vite --configLoader runner --host 127.0.0.1 --port 5173\"",
     "build": "npm.cmd run build:client && npm.cmd run build:server",
