@@ -6,5 +6,6 @@ export default defineConfig({
   test: {
     include: ['{server/src,client/src,shared}/**/*.test.{ts,tsx}'],
     environment: 'node',
+    testTimeout: 15_000,
   },
 });

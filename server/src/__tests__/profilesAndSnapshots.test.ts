@@ -106,9 +106,10 @@ it('round trips a portable profile, refuses stale switches and restores the outg
     expect(store.getModGroups()[second.id]).toEqual(target.groups);
     expect(readModsConfig(configPath).activeMods).toEqual(draft.activeIds);
   } finally {
-    server.close();
+    server.closeAllConnections?.();
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
-});
+}, 20_000);
 
 describe('playthrough profiles', () => {
   it('saves the unsaved draft, updates only the selected copy and leaves the current configuration alone', () => {

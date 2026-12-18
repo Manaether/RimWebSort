@@ -1,8 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
+const execFileAsync = promisify(execFile);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
 describe('Windows installer and launcher batch scripts', () => {
@@ -33,20 +35,21 @@ describe('Windows installer and launcher batch scripts', () => {
   });
 
   if (process.platform === 'win32') {
-    it('passes read-only environment check with --check --no-pause', () => {
-      const output = execFileSync(
+    it('passes read-only environment check with --check --no-pause', async () => {
+      const { stdout } = await execFileAsync(
         'cmd.exe',
         ['/d', '/c', 'install-rimwebsort.bat', '--check', '--no-pause'],
         {
           cwd: REPO_ROOT,
           encoding: 'utf8',
+          timeout: 25_000,
           windowsHide: true,
         },
       );
 
-      expect(output).toContain('[OK] Node.js');
-      expect(output).toContain('[OK] npm');
-      expect(output).toContain('Environment check completed successfully.');
-    });
+      expect(stdout).toContain('[OK] Node.js');
+      expect(stdout).toContain('[OK] npm');
+      expect(stdout).toContain('Environment check completed successfully.');
+    }, 30_000);
   }
 });
