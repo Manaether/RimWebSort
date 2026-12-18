@@ -5,11 +5,11 @@ description: Implement the next RimWebSort roadmap feature using bounded paralle
 
 # Swarm implementation
 
-1. Read the root AGENTS.md, PROGRESS.md, ROADMAP.md and the relevant code. Check the branch and working tree; preserve existing edits.
-2. Resolve the requested roadmap ID. If the user asks to resume or start the next item, choose the first unfinished item in the earliest active milestone. Confirm dependencies and acceptance checks before editing.
-3. For work that benefits from parallelism, use at most three agents plus the lead. Assign separate files and concrete acceptance conditions. The lead owns shared contracts, integration and final checks. If delegation is unavailable or the task is too coupled, work serially.
-4. Implement the user-visible behavior and regression coverage. Keep filesystem changes reversible, use disposable fixtures and mock Steam account operations.
-5. Run relevant project checks from AGENTS.md. Do not mark an item complete until its acceptance checks pass.
-6. Update ROADMAP.md, PROGRESS.md and CHANGELOG.md as appropriate. Record skipped checks and unresolved decisions.
+1. Open `RimWebSort` as the workspace root so Codex and Antigravity discover `AGENTS.md` and `.agents/skills/`. Read `AGENTS.md`, `PROGRESS.md`, `ROADMAP.md` and relevant code; check branch/status and preserve existing edits.
+2. Resolve the requested roadmap ID (or first unfinished item in the earliest active milestone). Confirm dependencies and acceptance checks before editing.
+3. For parallel work, use up to 3 technical workers plus the lead/coordinator with strict non-overlapping file ownership: in Codex use native multi-agent delegation; in Antigravity the lead/coordinator may invoke the `swarm` tool (or `invoke_subagent` for a single delegated step). Lead owns shared contracts, integration and final checks; work serially if coupled or unavailable.
+4. Implement user-visible behavior and regression coverage using disposable fixtures and mocked Steam operations.
+5. Run relevant `AGENTS.md` checks (`npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build`, `py -3 -B server/scripts/test_steamworks_ugc.py`) before marking any item complete.
+6. Update `ROADMAP.md`, `PROGRESS.md` and `CHANGELOG.md` as appropriate; record skipped checks and open decisions.
 
-Commit or push only when the active user request authorizes it.
+Commit or push only when explicitly authorized by the active user request.

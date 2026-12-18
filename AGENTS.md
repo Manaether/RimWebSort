@@ -14,6 +14,13 @@
 - Agents share the working tree. Do not have agents create competing commits. Inspect every contribution before integration.
 - Send concise progress updates during longer tasks. If delegation is unavailable, continue serially and record that in the handoff.
 
+### Agent hosts (Codex and Antigravity)
+
+- Open `RimWebSort` as the workspace root so both Codex and Antigravity auto-discover `AGENTS.md` and `.agents/skills/*/SKILL.md`.
+- Codex invokes project skills via `$skill-name` (e.g. `$swarm-implement`).
+- Antigravity invokes project skills via `/swarm` + skill name (or `/<skill-name>`) and maps the lead + up to 3 technical workers onto Antigravity's `swarm` tool (plus an optional `monitor` if configured) with non-overlapping file ownership (or `workspace:"share"` when `RimWebSort` is the active repository root).
+- Keep `agents/openai.yaml` intact for Codex and keep `SKILL.md` YAML frontmatter restricted to `name` and `description` for cross-host compatibility.
+
 ## Project map
 
 - `shared/` holds client/server contracts, constants and URL helpers. Prefer one shared source of truth.
