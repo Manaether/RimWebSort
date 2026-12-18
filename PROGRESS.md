@@ -6,27 +6,35 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 - **Branch** — `main`
 - **Current milestone** — M2, Reliability
-- **Active roadmap item** — M2 continuing (`01`, `02`, `08`, `12`, `14`, `16` complete; `06`, `13`, `Versioned freezing`, and decision-gated `03`/`26` open)
+- **Active roadmap items** — Finish duplicate-copy identification before implementing update quarantine (`45`).
 - **Last updated** — `2026-12-18`
-- **Roadmap status** — M1 numbered items complete (`Extended filters` awaiting M3 `texture:` scans); M2 Waves 1–2 (`01`, `02`, `08`, `12`, `14`, `16`) complete.
+- **Roadmap status** — M1 numbered items complete (`Extended filters` awaiting M3 `texture:` scans). M2 Waves 1–2 (`01`, `02`, `08`, `12`, `14`, `16`) complete. Later Swarms verified `03`, `06`, `13`, freeze history, `34` and `49`.
 
 ## Next session
 
-1. Read `AGENTS.md`, this file and the remaining Milestone M2 items in `ROADMAP.md` (`06 · Automatic library refresh`, `13 · Playthrough profiles`, `Versioned freezing`).
-2. Check the current branch and working tree (`git status -sb`).
-3. Use `$swarm-implement` (Codex) or `/swarm` + `swarm-implement` (Antigravity) to finish M2 with non-overlapping ownership, wiring remaining Extended filters (`texture:` scan data from M3) as those data sources land.
-4. Update this file and the relevant roadmap checkboxes as features pass their acceptance checks.
+1. Run `git status -sb` first. The workspace on `main` at `a035881` includes uncommitted features and untracked source, tests and installer files. Resume in this working tree. A fresh clone lacks those changes.
+2. Read `AGENTS.md` and the [remaining M2 check](ROADMAP.md#next-swarm-assignment). Investigate version-specific evidence identifying the folder RimWorld actually loads when package IDs match. Use disposable fixtures. Keep the unknown result when evidence is insufficient.
+3. Review with `$swarm-review` or `/swarm-review`. Keep automatic switching off and #45 open until the copy management prerequisite is verified.
 
 ## In progress
 
-None.
+The main page reorganization and prior roadmap work landed in `a035881`.
+The latest Swarm changes remain in the working tree. Six proposed additions are tracked as `45`–`50`.
+
+- **49 · Portable modpacks** — Use **Lists & saves → Mod packs** to export a draft or saved pack and preview an imported JSON file or pasted JSON. The new profile option requires Core. Settings default to none. HTTP tests used separate sender and recipient libraries. Browser checks via pasted JSON confirmed missing local and dependency warnings, both save options, unchanged draft, settings selection and staged profile preview. The native file chooser timed out during the first browser check. Automated tests cover the File and Blob readers.
+
+- **03 and 13** — Profiles and snapshots share a preview, settings validation, backup and rollback. Browser checks on a disposable library covered saving a profile, switching from one mod to two, copying mod files and recovering the previous one-mod draft. HTTP coverage includes portable import/export, path rejection, stale previews and restoring the original profile.
+- **06 and 34** — Verified file bursts and automatic refresh on disposable libraries. Adding a fourth mod preserved the unsaved draft, selection and Undo in the browser. The opt-in 512-mod benchmark compared a warm one-folder change to a full scan for exact equality. Median times in one run were 4.46 ms warm, 259.55 ms uncached, 335.53 ms cold and 219.90 ms manual. Run with `$env:RWS_SCAN_BENCHMARK = '1'; npm.cmd test`.
+- **Frozen copies** — Tests cover file differences, failed staging, restoring earlier versions and unmanaged duplicates. RimWorld's actual choice remains uncertain with identical package IDs. The launch check warns in this case. Resolve this before enabling unattended updates.
+- **Separate follow-up** — Verify the Windows updater in a disposable Git clone. Check dirty and diverged checkouts, failed builds and successful fast-forwards.
+- **M2 launch checks** — `inspectLaunch` in `server/src/services/launchCheck.ts` binds each order to its installed candidates and launch settings. Run and bisect use the same review. Stale draft saves and launches are rejected. The browser fixture showed both local and Workshop paths, changed from “Draft and saved” to “Saved only” after deactivation, and dismissed both reviews on Cancel.
+- **Checks** — Typecheck, production build, 191 Vitest tests with the opt-in benchmark, two simulated Steamworks tests and `git diff --check` passed. Vite warns about the main bundle size. No live Steam actions or actual game launches.
 
 ## Decisions and blockers
 
-- Snapshot retention and storage limits need a product decision before implementing snapshots.
+- Snapshots have no automatic expiry. File copies are opt-in and restored manually. Decide whether to add storage limits.
 - Select authoritative community database sources before implementing independent database updates.
 - Automatic actions should be opt-in and previewed.
-- These questions do not block the first M1 assignment.
 
 ## Recent handoff
 
@@ -37,7 +45,7 @@ Completed Milestone M2 Wave 2 (after Milestone M1, M2 Wave 1, and the ColonyToge
 - **16 · Automatic categorization** — `client/src/utils/autoCategorize.ts`, `client/src/components/modals/AutoCategorizeModal.tsx`, `client/src/components/TopBar.tsx`, and `client/src/App.tsx` suggest editable tags with reasons from metadata, dependencies, assemblies, and descriptions while strictly preserving existing manual tags.
 - **ColonyTogether MP Analyzer & prior M2/M1 work** — `server/src/engine/colonyTogetherAnalyzer.ts`, `server/src/routes/gameFiles.ts` (`POST /api/multiplayer/colony-together`), and `client/src/components/modals/MultiplayerModal.tsx` analyze multiplayer diagnostic evidence; prior waves completed M1 (`04`, `09`, `10`, `11`, `15`, `17`, `18`, `Query parser`, `Saved searches`) and M2 Wave 1 (`01`, `08`, `14`, live `is:orphan`).
 
-### Verified checks
+### Previous wave checks
 
 - `npm.cmd run typecheck` — passed (exit 0).
 - `npm.cmd test` — passed (32 test files, 146 tests).

@@ -1,12 +1,12 @@
 # RimWebSort roadmap
 
-This is the implementation backlog for the next development cycles. The 44 numbered items retain their original IDs. Check each item once its acceptance criteria pass. The four combined workflows below reuse those items.
+This backlog contains 50 numbered items. Check each item once its acceptance criteria pass. Combined workflows reuse these items.
 
 ## Resume after reset
 
 Copy this prompt into the next session.
 
-> Read AGENTS.md, PROGRESS.md and ROADMAP.md, then check the current branch and working tree. Use $swarm-implement (Codex) or /swarm + swarm-implement (Antigravity) to start the first unfinished milestone, with up to three agents plus the lead and non-overlapping file ownership. Follow the first assignment below, verify acceptance checks with temporary mod libraries and mocked Steam operations, then update ROADMAP.md, PROGRESS.md and CHANGELOG.md. Leave installed mods, saves and subscriptions untouched.
+> Check git status -sb and preserve the working tree, including untracked files. Read AGENTS.md, PROGRESS.md and the next Swarm assignment in ROADMAP.md. Investigate the remaining M2 question before #45. What evidence identifies which installed folder RimWorld loads for a duplicate package ID on a specific game version? Use disposable libraries and mocked launches. Keep uncertainty visible until verified. Update the handoff after verification.
 
 **Starting point** — The app already supports bidirectional dragging, undo/redo, saved lists, save imports, dependency diagnostics, sorting, individual Workshop freezing, Steam subscriptions, log analysis, bisecting and reversible todds conversion. Each task describes the remaining improvement.
 
@@ -19,9 +19,49 @@ Copy this prompt into the next session.
 | Milestone | Outcome | Backlog items |
 | --- | --- | --- |
 | M1 · Everyday usability | Edit large lists faster and launch the intended configuration | 04, 09–11, 15, 17–18, advanced search |
-| M2 · Reliability | Track changes and recover an existing colony | 01–03, 06, 08, 12–14, 16, 26, versioned freezing |
-| M3 · Performance | Reduce scan work and manage texture costs | 27–35, texture comparison |
-| M4 · Advanced tools | Browse the Workshop, investigate conflicts and troubleshoot launches | 05, 07, 19–25, 36–44, sorting improvements |
+| M2 · Reliability | Track changes and recover an existing colony | 01–03, 06, 08, 12–14, 16, 26, 45, 49, versioned freezing |
+| M3 · Performance | Reduce scan work and manage texture costs | 27–35, 46, texture comparison |
+| M4 · Advanced tools | Browse the Workshop, investigate conflicts and troubleshoot launches | 05, 07, 19–25, 36–44, 47–48, 50, sorting improvements |
+
+### Next Swarm assignment
+
+**M2 · Copy management before #45** — The pre-launch dialog and Frozen copies view now show installed candidates. The remaining task is to verify which folder the game loads. Preserve the unknown result when evidence is unavailable or stale.
+
+**Completed implementation assignments**
+
+| Owner | Files | Deliverable |
+| --- | --- | --- |
+| Lead | `shared/frozen.ts`, `server/src/routes/actions.ts`, `client/src/App.tsx`, handoff docs | Agree on candidate source, managed revision, evidence and uncertainty fields first. Wire the check to both launch choices and review all contributions. |
+| Agent 1 | `server/src/services/frozenMods.ts`, `server/src/__tests__/frozenMods.test.ts` | Extend live inspection to cover duplicates without freeze history. Distinguish managed, archived, unmanaged and unavailable copies. Preserve switch safeguards. |
+| Agent 2 | `client/src/services/frozenMods.ts`, `client/src/components/modals/{LaunchValidationModal,FrozenModsModal}.tsx` | Label affected draft and saved entries separately. Show candidates and a relevant review action, including when no managed revision exists. |
+| Agent 3 | New `server/src/__tests__/copyChecks.test.ts` and `client/src/__tests__/copyChecks.test.ts` | Independently test the API and launch decision logic with disposable libraries and mocked launches. Report gaps to the lead. |
+
+**Acceptance checks**
+
+- [x] Cover Workshop only, frozen only, both, duplicate unmanaged folders, missing folders, and an unreadable source. Archived revisions must stay out of the installed candidates.
+- [x] Check draft-only and saved-only conflicts. Revalidate the chosen order before launch if the library changed. Cancel and failed saves must never launch.
+- [ ] Verify any predicted winner against reliable evidence for the relevant game version. Catalog rank, a package ID and a launch request alone cannot establish what loaded. If evidence is insufficient, show uncertainty and keep copy management open.
+- [x] Exercise the UI with disposable data, run the project checks below and record results. Leave real mods, accounts and subscriptions untouched.
+
+**Follow-up #45** — Reuse update history (#02), recovery snapshots (#03) and profile identity (#13). Preview a changed Workshop revision against a known working local copy. Test accept, defer and revert per profile, including stale previews and failed swaps. Keep automatic switching off while the effective copy is uncertain.
+
+### Completed Swarm · Portable modpacks
+
+| Owner | Scope | Acceptance focus |
+| --- | --- | --- |
+| Lead | 49 · Portable modpacks, validation and integration | Test two libraries and verify imports leave the active draft untouched |
+| Agent 1 | Import comparison | Highlight missing local mods, dependencies and version differences |
+| Agent 2 | Export | Preserve order and exclude personal metadata and unselected settings |
+| Agent 3 | Mod pack dialogs | Preview the import and choose a reusable pack or an inactive profile |
+
+### Previous Swarm assignment
+
+| Owner | Scope | Acceptance focus |
+| --- | --- | --- |
+| Lead | 03 · Snapshots and rollback, shared contracts and integration | Preview changes and retain a recovery point before restoring |
+| Agent 1 | 13 · Playthrough profiles | Isolate each colony and preview portable imports and switches |
+| Agent 2 | Frozen copy management | Compare and switch copies without destroying previous versions |
+| Agent 3 | 34 · Incremental scans, brought forward from M3 | Reuse unchanged entries and measure cold and warm scans |
 
 ### First Swarm assignment
 
@@ -40,10 +80,10 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 
 - [x] **01 · Smart dependency manager (M)** — Preview missing and inactive dependencies recursively before activation. Offer to enable installed requirements and subscribe to missing ones. On deactivation, suggest orphaned dependencies while protecting shared requirements and manually enabled mods. Apply accepted changes as one undoable edit.
 - [x] **02 · Mod update tracker (M)** — Compare local and Workshop metadata against the previous scan and last launch. Show installation, update and removal dates where known. Distinguish upstream updates from local edits and generated DDS files.
-- [ ] **03 · Snapshots and rollback (L)** — Capture the ordered list, game version, mod identifiers, settings, rules and available version metadata. Offer optional file copies with a size estimate. Preview restoration, back up the current state and report which versions cannot be recovered.
+- [x] **03 · Snapshots and rollback (L)** — Capture the ordered list, game version, mod identifiers, settings, rules and available version metadata. Offer optional file copies with a size estimate. Preview restoration, back up the current state and report which versions cannot be recovered.
 - [x] **04 · Pre-launch validation (S)** — Check the current draft for unsaved edits, missing dependencies, incompatibilities and critical errors before Run. Offer Save and launch, Launch saved configuration, Review issues or Cancel. A failed save must stop the launch. Preserve the bisect test workflow.
 - [ ] **05 · Conflict analyzer (L)** — Detect overlapping XML definitions, texture paths, assembly names and patch targets. Show the involved mods, files and likely load-order winner. Distinguish intentional overrides from likely errors, with evidence and dismissible warnings.
-- [ ] **06 · Automatic library refresh (M)** — Watch mod folders for additions, changes and removals. Wait for downloads to settle, combine repeated events and retain unsaved edits and valid selections. Keep manual refresh available.
+- [x] **06 · Automatic library refresh (M)** — Watch mod folders for additions, changes and removals. Wait for downloads to settle, combine repeated events and retain unsaved edits and valid selections. Keep manual refresh available.
 - [ ] **07 · Dependency graph (M)** — Explore direct and transitive dependencies, reverse dependencies, missing requirements, incompatibilities and cycles. Filter by selected mod and open any node in the inspector. Use the same dependency resolver as sorting.
 - [x] **08 · Save compatibility checker (M)** — Compare a save's ordered mod IDs with the draft and installed library. Show matching, added, removed, reordered and missing mods. Offer restore order, find missing mods and compare without editing the save. Flag unknown versions explicitly.
 
@@ -53,7 +93,7 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 - [x] **10 · Multi-row reordering (S)** — Drag a selected active row to move the visible selection together in load order. Test noncontiguous selections, filtered lists, both directions, cancellation and one-step undo.
 - [x] **11 · Pinned and locked mods (M)** — Allow separate protection against movement, deactivation and deletion. Enforce it in drag, keyboard, bulk and sort operations. Explain conflicts with mandatory ordering rules.
 - [x] **12 · Reusable mod packs (M)** — Save a named subset such as Medieval or Vanilla Expanded. Preview enabling or removing the pack, including dependencies and membership shared with other packs.
-- [ ] **13 · Playthrough profiles (L)** — Isolate load orders, sorting rules, mod settings and configuration files per colony. Preview profile switches and support portable import/export without machine-specific paths.
+- [x] **13 · Playthrough profiles (L)** — Isolate load orders, sorting rules, mod settings and configuration files per colony. Preview profile switches and support portable import/export without machine-specific paths.
 - [x] **14 · Advanced list comparison (M)** — Extend the current membership diff to show reordered, updated and replaced mods. Compare profiles, snapshots and drafts. Allow selective merging and distinguish unrecorded versions from confirmed matches.
 - [x] **15 · Favorites (S)** — Star a mod from its row or inspector. Persist favorites across rescans and add a favorites filter.
 - [x] **16 · Automatic categorization (M)** — Suggest editable tags using metadata, dependencies, assemblies and descriptions. Allow review before applying and preserve manual tags.
@@ -79,8 +119,8 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 
 ### Versioned freezing · M2 · High priority
 
-- [ ] **Version history (M)** — Keep dated frozen copies, offer Freeze all active Workshop mods, estimate storage first and avoid overwriting earlier copies.
-- [ ] **Copy management (M)** — Compare frozen and Workshop copies, show updates and disk usage, select a preferred copy and restore an earlier version. Verify which copy the game will use before launch.
+- [x] **Version history (M)** — Keep dated frozen copies, offer Freeze all active Workshop mods, estimate storage first and avoid overwriting earlier copies.
+- [ ] **Copy management (M)** — Compare frozen and Workshop copies, show updates and disk usage, select a preferred copy and restore an earlier version. Verify which copy the game will use before launch. File comparison, archive, restore and launch checks are implemented. Duplicate IDs still require in-game confirmation.
 
 ## P3 · Steam integration
 
@@ -102,7 +142,7 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 - [ ] **31 · Stale DDS detection (M)** — Record source fingerprints and encoder settings alongside output hashes. Identify modified PNGs and missing outputs. Rebuild only selected, unchanged app-generated files and protect author-provided DDS files.
 - [ ] **32 · GPU conversion (M)** — Add an optional Microsoft Texconv backend on Windows. Check availability and supported formats, retain todds as a fallback and compare output quality and timing.
 - [ ] **33 · Storage analyzer (M)** — Break down space by mod, textures, assemblies, duplicate content, frozen versions and generated DDS files. Avoid double-counting overlapping categories.
-- [ ] **34 · Incremental scans (M)** — Cache parsed metadata and file inventories. Invalidate affected entries after file, path, game version or parser changes. Benchmark cold and warm scans against the same large fixture.
+- [x] **34 · Incremental scans (M)** — Cache parsed metadata and file inventories. Invalidate affected entries after file, path, game version or parser changes. Benchmark cold and warm scans against the same large fixture.
 - [ ] **35 · Performance indicators (M)** — Highlight unusually large textures, assembly counts and other measurable costs. Explain thresholds and avoid inferring game FPS from file counts.
 
 ### Texture comparison · M3
@@ -126,6 +166,15 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 - [ ] **Rule priority and cleanup (M)** — Explain precedence, contradictory rules and redundant custom constraints. Preview suggested corrections without silently changing user rules.
 - [ ] **Partial sorting (M)** — Sort selected mods while respecting locked positions and constraints from unselected mods. Report unsatisfiable constraints. Depends on 11 and 40.
 - [ ] **Health comparison (S)** — Show dependency, incompatibility and ordering changes before applying a sort. Link each new or resolved issue to the relevant mod.
+
+## Additional features
+
+- [ ] **45 · Mod update quarantine (P1, L)** — Keep a known working local version while Steam updates the Workshop source. Preview changes per colony, then accept, defer or revert selected updates. Requires 02, 03 and frozen copy management.
+- [ ] **46 · Startup performance profiler (P4, M)** — Compare measured launch phases across runs. Attribute time to individual mods only when timing evidence exists, show unattributed time and distinguish cold and warm starts. Reuse 36 and 38.
+- [ ] **47 · Multiplayer synchronization (P3, L)** — Compare two players’ ordered lists, versions and configuration hashes. Preview mismatches, missing content and proposed fixes before applying changes. Share a sanitized manifest without personal paths or raw settings. Build on 14 and the ColonyTogether analyzer.
+- [ ] **48 · Smart troubleshooting assistant (P1, L)** — Implement workflow A as a guided investigation. Rank suspects from new errors, recent updates and load order changes. Link evidence and offer a reversible bisect or rollback. Requires 02, 03 and 36–39.
+- [x] **49 · Portable modpacks (P2, M)** — Export an ordered pack with Workshop IDs, dependencies, version hints, rules and optional portable settings. Preview import on another machine and report unavailable local mods before applying. Extend 12, 13 and 14.
+- [ ] **50 · Dashboard (P2, M)** — Summarize library health, pending updates, conflicts, storage costs and optimization opportunities. Link each count to its filtered list or tool and label unknown or stale data. Reuse 02, 05, 31 and 33.
 
 ## Combined workflows
 
@@ -152,8 +201,9 @@ Record skipped checks, especially the optional real todds integration test. Upda
 ### Current handoff
 
 - **Completed** — Milestone M1 (all numbered items `04`, `09`, `10`, `11`, `15`, `17`, `18`, `Query parser`, `Saved searches`) and M2 Waves 1–2 (`01`, `02`, `08`, `12`, `14`, `16`, live `is:favorite|locked|pinned|orphan` search), plus the ColonyTogether (`3825809806`) Compatibility & Network Evidence Analyzer and flexible game log resolution.
-- **Next** — Finish Milestone M2 (Reliability): `06 · Automatic library refresh`, `13 · Playthrough profiles`, and `Versioned freezing` (`03 · Snapshots` and `26 · Independent database updates` remain gated on open product decisions).
-- **Open decisions** — Snapshot retention and storage limits, remote database sources, and the opt-in policy for automatic actions. These do not block the first assignment.
+- **Latest Swarm** — Implemented and verified `49` following `03`, `06`, `13`, `34` and freeze history. Portable packs can be saved as ordered members or as a separate playthrough profile with optional settings.
+- **Next** — Follow the [M2 copy management assignment](#next-swarm-assignment) before update quarantine (`45`). Keep `26` pending source selection.
+- **Open decisions** — Snapshots currently have manual retention. Decide on optional limits, authoritative database sources and opt-in automation.
 
 ## Reference material
 

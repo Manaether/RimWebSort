@@ -4,6 +4,21 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Share a saved pack or draft as JSON. Preview missing local mods, dependencies and version differences, then save a reusable pack or a separate profile with optional settings.
+
+- Add `install-rimwebsort.bat` to verify or install Node.js 22.12+, npm dependencies, production build, and optional Python/`todds` tools, and guard `start-rimwebsort.bat` when Node.js is missing.
+- Save and switch playthrough profiles with a change preview, portable JSON and per-colony mod settings.
+- Create snapshots with optional mod archives. Restore configuration with automatic recovery of the previous draft and settings.
+- Compare frozen and Workshop files, archive or restore local versions and warn before launch when the loaded copy is uncertain.
+- Review duplicate and missing installs across the draft and saved load orders, including mods with no freeze history. Run and bisect now recheck the selected order before launch.
+- Reuse unchanged mod folders during automatic refresh. Manual scans still check nested files.
+
+- Preview and freeze all active Workshop mods, estimate storage and keep dated copies when replacing a managed frozen version.
+
+- Add optional startup updates from GitHub main for Windows Git installations, with a staged build and fast-forward checks.
+- Add optional automatic library refresh after mod folder activity settles. Preserve draft edits and valid selections.
+- Include compiled shared modules in Windows builds and release ZIPs.
+
 - Group main page tools into Library, Lists & saves and Diagnostics. Put sorting and history in the list headers, bulk actions below each selection and mod removal in the inspector menu.
 
 - Group `#`-delimited save folders (e.g., `myfolder#mysavename` from save mods) into collapsible folders with filter search and folder/flat toggle in `SavesModal`.
