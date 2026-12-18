@@ -19,6 +19,7 @@ interface BulkDeleteModalProps {
   mode: ModRemovalMode;
   mods: ModRecord[];
   skippedOfficialCount: number;
+  skippedLockedCount?: number;
   activeSet: Set<string>;
   dependentsByMod: Record<string, string[]>;
   catalogById: Record<string, ModRecord>;
@@ -32,6 +33,7 @@ export const BulkDeleteModal: React.FC<BulkDeleteModalProps> = ({
   mode,
   mods,
   skippedOfficialCount,
+  skippedLockedCount = 0,
   activeSet,
   dependentsByMod,
   catalogById,
@@ -222,6 +224,14 @@ export const BulkDeleteModal: React.FC<BulkDeleteModalProps> = ({
             style={{ backgroundColor: 'var(--info-bg)', borderColor: 'transparent', color: 'var(--info)' }}
           >
             {skippedOfficialCount} selected official DLC/Core package(s) were automatically excluded.
+          </div>
+        )}
+        {skippedLockedCount > 0 && (
+          <div
+            className="rounded border px-2.5 py-2 text-[11px]"
+            style={{ backgroundColor: 'var(--info-bg)', borderColor: 'transparent', color: 'var(--info)' }}
+          >
+            {skippedLockedCount} delete-locked mod(s) were automatically excluded.
           </div>
         )}
 

@@ -4,8 +4,11 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   AlertTriangle,
   GripVertical,
+  Lock,
+  Pin,
   ShieldAlert,
   Sparkles,
+  Star,
 } from 'lucide-react';
 import type {
   DiagnosticIssue,
@@ -28,6 +31,9 @@ interface ModRowProps {
   meta?: ModUserMeta;
   onClick: (e: React.MouseEvent) => void;
   onDoubleClick: () => void;
+  onContextMenu?: (e: React.MouseEvent<HTMLDivElement>) => void;
+  onKeyboardContextMenu?: (anchor: { x: number; y: number }, triggerEl: HTMLElement) => void;
+  onToggleFavorite?: () => void;
 }
 
 const SOURCE_BADGE: Record<string, { label: string; color: string; bg: string }> = {
@@ -49,6 +55,9 @@ export const ModRow: React.FC<ModRowProps> = ({
   meta,
   onClick,
   onDoubleClick,
+  onContextMenu,
+  onKeyboardContextMenu,
+  onToggleFavorite,
 }) => {
   const {
     attributes,
@@ -82,16 +91,50 @@ export const ModRow: React.FC<ModRowProps> = ({
   const hasError = issues.some((i) => i.severity === 'error');
   const hasWarning = issues.some((i) => i.severity === 'warning');
   const src = mod ? SOURCE_BADGE[mod.source] : { label: 'MIS', color: 'var(--danger)', bg: 'var(--danger-bg)' };
+  const activeProtections: string[] = [];
+  if (meta?.protection?.lockMove) activeProtections.push('Pinned in load order (movement locked)');
+  if (meta?.protection?.lockDeactivate) activeProtections.push('Protected from deactivation');
+  if (meta?.protection?.lockDelete) activeProtections.push('Protected from deletion/unsubscription');
+  const protectionTitle = activeProtections.join(' · ');
+  const listenerKeyDown = (
+    listeners as { onKeyDown?: React.KeyboardEventHandler<HTMLDivElement> } | undefined
+  )?.onKeyDown;
+
+  const handleContextMenu: React.MouseEventHandler<HTMLDivElement> = (e) => {
+    if (!onContextMenu) return;
+    e.preventDefault();
+    onContextMenu(e);
+  };
+
+  const handleKeyDown: React.KeyboardEventHandler<HTMLDivElement> = (e) => {
+    if (onKeyboardContextMenu && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = e.currentTarget.getBoundingClientRect();
+      onKeyboardContextMenu(
+        {
+          x: Math.round(rect.left + Math.min(36, rect.width / 2)),
+          y: Math.round(rect.bottom),
+        },
+        e.currentTarget
+      );
+      return;
+    }
+    listenerKeyDown?.(e);
+  };
 
   return (
     <div
       ref={setNodeRef}
       {...(!sortable ? attributes : {})}
       {...listeners}
+      tabIndex={0}
       style={style}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className="h-[34px] px-2 flex items-center gap-1.5 border-b text-xs select-none hover:bg-white/[0.03] cursor-grab active:cursor-grabbing"
+      onContextMenu={handleContextMenu}
+      onKeyDown={handleKeyDown}
+      className="group h-[34px] px-2 flex items-center gap-1.5 border-b text-xs select-none hover:bg-white/[0.03] cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
     >
       {sortable ? (
         <button
@@ -126,6 +169,15 @@ export const ModRow: React.FC<ModRowProps> = ({
         {src.label}
       </span>
 
+      {meta?.color && (
+        <span
+          className="w-2 h-2 rounded-full shrink-0"
+          style={{ backgroundColor: meta.color }}
+          title={`Color: ${meta.color}`}
+          aria-hidden="true"
+        />
+      )}
+
       <span
         className="truncate flex-1 font-medium"
         style={{
@@ -149,6 +201,53 @@ export const ModRow: React.FC<ModRowProps> = ({
         >
           #{meta.tags[0]}
         </span>
+      )}
+
+      {meta?.protection?.lockMove && (
+        <span title={protectionTitle} style={{ color: 'var(--accent)' }}>
+          <Pin className="w-3 h-3 shrink-0" />
+        </span>
+      )}
+
+      {(meta?.protection?.lockDeactivate || meta?.protection?.lockDelete) && (
+        <span
+          title={protectionTitle}
+          style={{ color: meta.protection.lockDelete ? 'var(--warning)' : 'var(--info)' }}
+        >
+          <Lock className="w-3 h-3 shrink-0" />
+        </span>
+      )}
+
+      {onToggleFavorite ? (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite();
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          aria-label={meta?.favorite ? 'Remove from favorites' : 'Add to favorites'}
+          aria-pressed={Boolean(meta?.favorite)}
+          title={meta?.favorite ? 'Favorited (click to unstar)' : 'Add to favorites'}
+          className={`p-0.5 rounded shrink-0 cursor-pointer transition-opacity ${
+            meta?.favorite
+              ? 'opacity-100'
+              : 'opacity-0 group-hover:opacity-60 hover:!opacity-100 focus-visible:opacity-100'
+          }`}
+          style={{ color: meta?.favorite ? 'var(--accent)' : 'var(--text-muted)' }}
+        >
+          <Star
+            className="w-3 h-3 shrink-0"
+            fill={meta?.favorite ? 'currentColor' : 'none'}
+          />
+        </button>
+      ) : (
+        meta?.favorite && (
+          <span title="Favorited" style={{ color: 'var(--accent)' }}>
+            <Star className="w-3 h-3 shrink-0" fill="currentColor" />
+          </span>
+        )
       )}
 
       {replacement && (

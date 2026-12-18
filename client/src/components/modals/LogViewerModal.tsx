@@ -37,13 +37,15 @@ export const LogViewerModal: React.FC<LogViewerModalProps> = ({ onInspectMod, on
     });
   }, [log, levelFilter, search]);
 
+  const logFilename = log?.path ? log.path.split(/[\\/]/).pop() || 'Player.log' : 'Player.log';
+
   return (
     <ModalShell
-      title="Player.log Analyzer"
+      title="Game Log Analyzer"
       subtitle={
         log?.exists
-          ? `${log.summary.errors} errors · ${log.summary.warnings} warnings · Last modified ${new Date(log.mtimeMs).toLocaleString()}`
-          : 'Player.log not found'
+          ? `${logFilename} · ${log.summary.errors} errors · ${log.summary.warnings} warnings · Last modified ${new Date(log.mtimeMs).toLocaleString()}`
+          : 'Game log not found'
       }
       maxWidth="max-w-4xl"
       onClose={onClose}
@@ -68,13 +70,21 @@ export const LogViewerModal: React.FC<LogViewerModalProps> = ({ onInspectMod, on
       }
     >
       {loading ? (
-        <div className="p-6 text-center text-xs">Parsing Player.log...</div>
+        <div className="p-6 text-center text-xs">Parsing game log...</div>
       ) : !log?.exists ? (
-        <div className="p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-          Could not find Player.log at {log?.path}
+        <div className="p-6 text-center text-xs space-y-1.5" style={{ color: 'var(--text-muted)' }}>
+          <div>Could not find a RimWorld log file at {log?.path || '(unconfigured)'}.</div>
+          <div>Checked Logs/Player.log, Player.log, latest.log, and latest. You can also set the log path or Logs folder in Settings.</div>
         </div>
       ) : (
         <div className="space-y-3 text-xs">
+          <div
+            className="px-2.5 py-1.5 rounded border font-mono text-[11px] truncate"
+            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+            title={log.path}
+          >
+            {log.path}
+          </div>
           <div className="flex flex-wrap gap-2">
             <input
               value={search}
@@ -97,7 +107,7 @@ export const LogViewerModal: React.FC<LogViewerModalProps> = ({ onInspectMod, on
 
           {entries.length === 0 ? (
             <div className="p-6 text-center" style={{ color: 'var(--success)' }}>
-              No matching error or warning entries found in Player.log.
+              No matching error or warning entries found in {logFilename}.
             </div>
           ) : (
             <div className="space-y-2">

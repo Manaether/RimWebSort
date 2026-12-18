@@ -6,7 +6,7 @@ This is the implementation backlog for the next development cycles. The 44 numbe
 
 Copy this prompt into the next session.
 
-> Read AGENTS.md, PROGRESS.md and ROADMAP.md, then check the current branch and working tree. Use $swarm-implement to start the first unfinished milestone, with up to three agents plus the lead and non-overlapping file ownership. Follow the first assignment below, verify acceptance checks with temporary mod libraries and mocked Steam operations, then update ROADMAP.md, PROGRESS.md and CHANGELOG.md. Leave installed mods, saves and subscriptions untouched.
+> Read AGENTS.md, PROGRESS.md and ROADMAP.md, then check the current branch and working tree. Use $swarm-implement (Codex) or /swarm + swarm-implement (Antigravity) to start the first unfinished milestone, with up to three agents plus the lead and non-overlapping file ownership. Follow the first assignment below, verify acceptance checks with temporary mod libraries and mocked Steam operations, then update ROADMAP.md, PROGRESS.md and CHANGELOG.md. Leave installed mods, saves and subscriptions untouched.
 
 **Starting point** — The app already supports bidirectional dragging, undo/redo, saved lists, save imports, dependency diagnostics, sorting, individual Workshop freezing, Steam subscriptions, log analysis, bisecting and reversible todds conversion. Each task describes the remaining improvement.
 
@@ -38,32 +38,32 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 
 ## P1 · High-value features
 
-- [ ] **01 · Smart dependency manager (M)** — Preview missing and inactive dependencies recursively before activation. Offer to enable installed requirements and subscribe to missing ones. On deactivation, suggest orphaned dependencies while protecting shared requirements and manually enabled mods. Apply accepted changes as one undoable edit.
-- [ ] **02 · Mod update tracker (M)** — Compare local and Workshop metadata against the previous scan and last launch. Show installation, update and removal dates where known. Distinguish upstream updates from local edits and generated DDS files.
+- [x] **01 · Smart dependency manager (M)** — Preview missing and inactive dependencies recursively before activation. Offer to enable installed requirements and subscribe to missing ones. On deactivation, suggest orphaned dependencies while protecting shared requirements and manually enabled mods. Apply accepted changes as one undoable edit.
+- [x] **02 · Mod update tracker (M)** — Compare local and Workshop metadata against the previous scan and last launch. Show installation, update and removal dates where known. Distinguish upstream updates from local edits and generated DDS files.
 - [ ] **03 · Snapshots and rollback (L)** — Capture the ordered list, game version, mod identifiers, settings, rules and available version metadata. Offer optional file copies with a size estimate. Preview restoration, back up the current state and report which versions cannot be recovered.
-- [ ] **04 · Pre-launch validation (S)** — Check the current draft for unsaved edits, missing dependencies, incompatibilities and critical errors before Run. Offer Save and launch, Launch saved configuration, Review issues or Cancel. A failed save must stop the launch. Preserve the bisect test workflow.
+- [x] **04 · Pre-launch validation (S)** — Check the current draft for unsaved edits, missing dependencies, incompatibilities and critical errors before Run. Offer Save and launch, Launch saved configuration, Review issues or Cancel. A failed save must stop the launch. Preserve the bisect test workflow.
 - [ ] **05 · Conflict analyzer (L)** — Detect overlapping XML definitions, texture paths, assembly names and patch targets. Show the involved mods, files and likely load-order winner. Distinguish intentional overrides from likely errors, with evidence and dismissible warnings.
 - [ ] **06 · Automatic library refresh (M)** — Watch mod folders for additions, changes and removals. Wait for downloads to settle, combine repeated events and retain unsaved edits and valid selections. Keep manual refresh available.
 - [ ] **07 · Dependency graph (M)** — Explore direct and transitive dependencies, reverse dependencies, missing requirements, incompatibilities and cycles. Filter by selected mod and open any node in the inspector. Use the same dependency resolver as sorting.
-- [ ] **08 · Save compatibility checker (M)** — Compare a save's ordered mod IDs with the draft and installed library. Show matching, added, removed, reordered and missing mods. Offer restore order, find missing mods and compare without editing the save. Flag unknown versions explicitly.
+- [x] **08 · Save compatibility checker (M)** — Compare a save's ordered mod IDs with the draft and installed library. Show matching, added, removed, reordered and missing mods. Offer restore order, find missing mods and compare without editing the save. Flag unknown versions explicitly.
 
 ## P2 · Mod list management
 
-- [ ] **09 · Collapsible groups (M)** — Store named groups per profile using stable mod IDs. Preserve membership and collapsed state when sorting, filtering, saving or switching profiles.
-- [ ] **10 · Multi-row reordering (S)** — Drag a selected active row to move the visible selection together in load order. Test noncontiguous selections, filtered lists, both directions, cancellation and one-step undo.
-- [ ] **11 · Pinned and locked mods (M)** — Allow separate protection against movement, deactivation and deletion. Enforce it in drag, keyboard, bulk and sort operations. Explain conflicts with mandatory ordering rules.
-- [ ] **12 · Reusable mod packs (M)** — Save a named subset such as Medieval or Vanilla Expanded. Preview enabling or removing the pack, including dependencies and membership shared with other packs.
+- [x] **09 · Collapsible groups (M)** — Store named groups per profile using stable mod IDs. Preserve membership and collapsed state when sorting, filtering, saving or switching profiles.
+- [x] **10 · Multi-row reordering (S)** — Drag a selected active row to move the visible selection together in load order. Test noncontiguous selections, filtered lists, both directions, cancellation and one-step undo.
+- [x] **11 · Pinned and locked mods (M)** — Allow separate protection against movement, deactivation and deletion. Enforce it in drag, keyboard, bulk and sort operations. Explain conflicts with mandatory ordering rules.
+- [x] **12 · Reusable mod packs (M)** — Save a named subset such as Medieval or Vanilla Expanded. Preview enabling or removing the pack, including dependencies and membership shared with other packs.
 - [ ] **13 · Playthrough profiles (L)** — Isolate load orders, sorting rules, mod settings and configuration files per colony. Preview profile switches and support portable import/export without machine-specific paths.
-- [ ] **14 · Advanced list comparison (M)** — Extend the current membership diff to show reordered, updated and replaced mods. Compare profiles, snapshots and drafts. Allow selective merging and distinguish unrecorded versions from confirmed matches.
-- [ ] **15 · Favorites (S)** — Star a mod from its row or inspector. Persist favorites across rescans and add a favorites filter.
-- [ ] **16 · Automatic categorization (M)** — Suggest editable tags using metadata, dependencies, assemblies and descriptions. Allow review before applying and preserve manual tags.
-- [ ] **17 · Row context menu (S)** — Offer activation, deactivation, inspection, freezing, tagging, folder access, Steam actions and deletion where applicable. Support keyboard navigation and reuse dependency and deletion confirmations.
-- [ ] **18 · Bulk operations (M)** — Apply tags, colors, freezing and texture actions to a visible selection. Preview the exact targets, skip ineligible copies, show progress and report individual failures.
+- [x] **14 · Advanced list comparison (M)** — Extend the current membership diff to show reordered, updated and replaced mods. Compare profiles, snapshots and drafts. Allow selective merging and distinguish unrecorded versions from confirmed matches.
+- [x] **15 · Favorites (S)** — Star a mod from its row or inspector. Persist favorites across rescans and add a favorites filter.
+- [x] **16 · Automatic categorization (M)** — Suggest editable tags using metadata, dependencies, assemblies and descriptions. Allow review before applying and preserve manual tags.
+- [x] **17 · Row context menu (S)** — Offer activation, deactivation, inspection, freezing, tagging, folder access, Steam actions and deletion where applicable. Support keyboard navigation and reuse dependency and deletion confirmations.
+- [x] **18 · Bulk operations (M)** — Apply tags, colors, freezing and texture actions to a visible selection. Preview the exact targets, skip ineligible copies, show progress and report individual failures.
 
 ### Advanced search · M1 · High priority
 
-- [ ] **Query parser (M)** — Support quoted values, combined conditions and negation. Preserve free-text search and show useful feedback for invalid operators.
-- [ ] **Saved searches (S)** — Save, rename and delete queries as dynamic collections. Show active filters and provide a clear-all action.
+- [x] **Query parser (M)** — Support quoted values, combined conditions and negation. Preserve free-text search and show useful feedback for invalid operators.
+- [x] **Saved searches (S)** — Save, rename and delete queries as dynamic collections. Show active filters and provide a clear-all action.
 - [ ] **Extended filters (M)** — Add filters that rely on later features as those data sources become available. Treat missing data as unknown.
 
 | Example | Meaning |
@@ -151,8 +151,8 @@ Record skipped checks, especially the optional real todds integration test. Upda
 
 ### Current handoff
 
-- **Completed** — Planning only. All roadmap items are open.
-- **Next** — M1 first Swarm assignment using $swarm-implement. Read AGENTS.md and PROGRESS.md first.
+- **Completed** — Milestone M1 (all numbered items `04`, `09`, `10`, `11`, `15`, `17`, `18`, `Query parser`, `Saved searches`) and M2 Waves 1–2 (`01`, `02`, `08`, `12`, `14`, `16`, live `is:favorite|locked|pinned|orphan` search), plus the ColonyTogether (`3825809806`) Compatibility & Network Evidence Analyzer and flexible game log resolution.
+- **Next** — Finish Milestone M2 (Reliability): `06 · Automatic library refresh`, `13 · Playthrough profiles`, and `Versioned freezing` (`03 · Snapshots` and `26 · Independent database updates` remain gated on open product decisions).
 - **Open decisions** — Snapshot retention and storage limits, remote database sources, and the opt-in policy for automatic actions. These do not block the first assignment.
 
 ## Reference material

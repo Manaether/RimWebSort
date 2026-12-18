@@ -23,6 +23,14 @@ Then open http://127.0.0.1:4173 in your browser.
 
 ## Managing mods
 
+Use **Library** for updates, auto-tagging and textures. **Lists & saves** holds
+mod lists, packs and game saves. Open **Diagnostics** for issues, game logs,
+multiplayer analysis and bisecting.
+
+Sort inactive mods from the **Inactive** heading. Use **Sort** in **Active load
+order** to preview a new order. The adjacent **…** menu holds sorting rules,
+groups and reset options. Select rows to see bulk actions below the list.
+
 Drag an inactive mod into Active Load Order. The line shows the insertion point.
 Drop in the blank space below the list to append. To activate several mods at
 once, Ctrl-click or Shift-click to select them, then drag one selected row.
@@ -36,7 +44,7 @@ On Windows, run `npm.cmd run install:todds` from the project root once. It insta
 [todds 0.4.1](https://github.com/todds-encoder/todds/releases/tag/0.4.1) in
 `tools/todds/` after checking the archive against the project's pinned SHA-256.
 
-Close RimWorld and open **Textures**. The scan lists PNGs under local and Workshop
+Close RimWorld and open **Library → Optimize textures**. The scan lists PNGs under local and Workshop
 `Textures` folders, including versioned folders. Active mods are preselected.
 Use **Select visible** to replace the selection with the current search results,
 then **Optimize** to generate DDS files alongside the originals. Existing DDS
@@ -77,5 +85,7 @@ commands and Swarm coordination. [ROADMAP.md](ROADMAP.md) contains prioritized
 feature work; [PROGRESS.md](PROGRESS.md) is the short handoff for the next
 session. Reusable project workflows are in .agents/skills: swarm-implement,
 swarm-audit, swarm-review, swarm-test, swarm-release, swarm-research and
-session-handoff. GitHub Actions run checks on pull requests, build the app on
-main and prepare a Windows release when a version tag is pushed.
+session-handoff. `AGENTS.md` and `.agents/skills/` support both Codex and
+Antigravity when `RimWebSort` is opened as the workspace root. GitHub Actions
+run checks on pull requests, build the app on main and prepare a Windows
+release when a version tag is pushed.

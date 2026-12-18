@@ -1,8 +1,30 @@
 import { insertMods, type Insertion } from '../utils/modDrop';
+import {
+  getModProtection,
+  hasAnyProtection,
+  isDeactivateLocked,
+  moveActiveBlockRespectingLocks,
+  partitionByProtection,
+  reorderActiveRespectingLocks,
+} from '../utils/modProtection';
+import {
+  getMissingSearchDataSources,
+  matchesSearchQuery,
+  parseSearchQuery,
+} from '../utils/searchQuery';
+import {
+  buildSmartActivationIds,
+  buildSmartDeactivationIds,
+  computeActiveOrphanIds,
+  loadAutoEnabledDeps,
+  saveAutoEnabledDeps,
+} from '../utils/smartDependencies';
 import { CORE_ID, MOD_SOURCE_RANK, OFFICIAL_IDS } from '#shared';
 import { useLoadOrder } from './useLoadOrder';
 import { useModMeta } from './useModMeta';
+import { useModGroups } from './useModGroups';
 import { useModSelection } from './useModSelection';
+import { DEFAULT_PROFILE_ID } from '../utils/modGroups';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type {
@@ -11,6 +33,8 @@ import type {
   BrokenModFolder,
   DiagnosticsResult,
   ModListEntry,
+  ModPack,
+  ModProtection,
   ModRecord,
   ModsConfigData,
   ModSource,
@@ -25,7 +49,8 @@ export type FilterHealth =
   | 'outdated'
   | 'recent7d'
   | 'hasAssemblies'
-  | 'replacements';
+  | 'replacements'
+  | 'favorites';
 export type InactiveSortMode = 'name' | 'mtime' | 'size' | 'source';
 
 export interface ModManagerFilters {
@@ -60,6 +85,7 @@ export function useModManager() {
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [userRules, setUserRules] = useState<UserRulesFile>({ rules: {}, ignoredMods: [] });
   const [modLists, setModLists] = useState<ModListEntry[]>([]);
+  const [modPacks, setModPacks] = useState<ModPack[]>([]);
   const [rimSortDbStatus, setRimSortDbStatus] = useState<RimSortDbStatus | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [bisect, setBisect] = useState<BisectSession | null>(null);
@@ -72,12 +98,43 @@ export function useModManager() {
     tag: '',
     inactiveSort: 'name',
   });
+  const [autoEnabledDepIds, setAutoEnabledDepIds] = useState<Set<string>>(() =>
+    loadAutoEnabledDeps()
+  );
+
+  const updateAutoEnabledDeps = useCallback(
+    (updater: (prev: Set<string>) => Set<string>) => {
+      setAutoEnabledDepIds((prev) => {
+        const next = updater(prev);
+        if (next.size === prev.size && [...next].every((id) => prev.has(id))) {
+          return prev;
+        }
+        saveAutoEnabledDeps(next);
+        return next;
+      });
+    },
+    []
+  );
 
   const showToast = useCallback((kind: 'success' | 'error' | 'info', text: string) => {
     setToast({ kind, text });
   }, []);
 
-  const { modMeta, resetMeta, updateModMeta } = useModMeta(showToast);
+  const { modMeta, resetMeta, updateModMeta, batchUpdateModMeta } = useModMeta(showToast);
+  const {
+    activeProfileId,
+    setActiveProfileId,
+    activeGroups,
+    resetGroups,
+    createGroup,
+    renameGroup,
+    deleteGroup,
+    setGroupColor,
+    toggleGroupCollapsed,
+    setAllGroupsCollapsed,
+    assignModsToGroup,
+    removeModsFromGroups,
+  } = useModGroups(showToast);
   const [inspectedId, setInspectedId] = useState<string>(CORE_ID);
   useEffect(() => {
     if (!toast) return;
@@ -98,7 +155,10 @@ export function useModManager() {
       setDiagnostics(data.diagnostics);
       setUserRules(data.userRules);
       resetMeta(data.modMeta);
+      resetGroups(data.modGroups || {});
+      setActiveProfileId(DEFAULT_PROFILE_ID);
       setModLists(data.modLists);
+      setModPacks(data.modPacks || []);
       setRimSortDbStatus(data.rimSortDbStatus);
       setSettings(data.settings);
       setBisect(data.bisect);
@@ -110,7 +170,7 @@ export function useModManager() {
     } finally {
       setLoading(false);
     }
-  }, [reset, resetMeta]);
+  }, [reset, resetGroups, resetMeta, setActiveProfileId]);
 
   useEffect(() => {
     void loadBootstrap();
@@ -159,13 +219,89 @@ export function useModManager() {
     return [...s].sort((a, b) => a.localeCompare(b));
   }, [modMeta]);
 
+  const favoriteIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const [id, meta] of Object.entries(modMeta)) {
+      if (meta.favorite) s.add(id.toLowerCase());
+    }
+    return s;
+  }, [modMeta]);
+
+  const pinnedIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const [id, meta] of Object.entries(modMeta)) {
+      if (meta.protection?.lockMove) s.add(id.toLowerCase());
+    }
+    return s;
+  }, [modMeta]);
+
+  const lockedIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const [id, meta] of Object.entries(modMeta)) {
+      if (hasAnyProtection(meta.protection)) s.add(id.toLowerCase());
+    }
+    return s;
+  }, [modMeta]);
+
+  const manuallyEnabledIds = useMemo(
+    () => new Set(activeIds.filter((id) => !autoEnabledDepIds.has(id))),
+    [activeIds, autoEnabledDepIds]
+  );
+
+  const orphanIds = useMemo(
+    () =>
+      computeActiveOrphanIds({
+        activeIds,
+        catalogById,
+        manuallyEnabledIds,
+        modMeta,
+      }),
+    [activeIds, catalogById, manuallyEnabledIds, modMeta]
+  );
+
+  const parsedSearch = useMemo(() => parseSearchQuery(filters.search), [filters.search]);
+
+  const unknownSearchSources = useMemo(
+    () =>
+      getMissingSearchDataSources(parsedSearch, {
+        favoriteIds,
+        pinnedIds,
+        lockedIds,
+        orphanIds,
+      }),
+    [parsedSearch, favoriteIds, pinnedIds, lockedIds, orphanIds]
+  );
+
   const matchesFilter = useCallback(
     (idLower: string) => {
       const mod = catalogById[idLower];
       if (!mod) {
         if (filters.source !== 'all') return false;
-        if (filters.search) {
-          return idLower.includes(filters.search.toLowerCase());
+        if (filters.tag) {
+          const tags = modMeta[idLower]?.tags || [];
+          if (!tags.includes(filters.tag)) return false;
+        }
+        if (filters.health === 'issues') {
+          const list = diagnostics?.issuesByMod[idLower] || [];
+          if (list.length === 0) return false;
+        } else if (filters.health === 'replacements') {
+          if (!diagnostics?.replacementsByMod[idLower]) return false;
+        } else if (filters.health === 'favorites') {
+          if (!favoriteIds.has(idLower)) return false;
+        } else if (filters.health !== 'all') {
+          return false;
+        }
+        if (parsedSearch.terms.length > 0) {
+          return matchesSearchQuery(idLower, parsedSearch, {
+            catalogById,
+            modMeta,
+            diagnostics,
+            activeSet,
+            favoriteIds,
+            pinnedIds,
+            lockedIds,
+            orphanIds,
+          });
         }
         return true;
       }
@@ -189,26 +325,39 @@ export function useModManager() {
         if (!mod.contentFootprint.hasAssemblies) return false;
       } else if (filters.health === 'replacements') {
         if (!diagnostics?.replacementsByMod[idLower]) return false;
+      } else if (filters.health === 'favorites') {
+        if (!favoriteIds.has(idLower)) return false;
       }
 
-      if (filters.search.trim()) {
-        const q = filters.search.trim().toLowerCase();
-        const hay = [
-          mod.name,
-          mod.packageId,
-          mod.authors.join(' '),
-          mod.workshopId || '',
-          modMeta[idLower]?.notes || '',
-          (modMeta[idLower]?.tags || []).join(' '),
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (parsedSearch.terms.length > 0) {
+        return matchesSearchQuery(idLower, parsedSearch, {
+          catalogById,
+          modMeta,
+          diagnostics,
+          activeSet,
+          favoriteIds,
+          pinnedIds,
+          lockedIds,
+          orphanIds,
+        });
       }
 
       return true;
     },
-    [catalogById, diagnostics, filters, modMeta]
+    [
+      activeSet,
+      catalogById,
+      diagnostics,
+      favoriteIds,
+      filters.health,
+      filters.source,
+      filters.tag,
+      lockedIds,
+      modMeta,
+      orphanIds,
+      parsedSearch,
+      pinnedIds,
+    ]
   );
 
   const inactiveIds = useMemo(() => {
@@ -233,70 +382,199 @@ export function useModManager() {
     [activeIds, matchesFilter]
   );
 
+  const hasActiveFilter = Boolean(
+    filters.search.trim() ||
+      filters.source !== 'all' ||
+      filters.health !== 'all' ||
+      filters.tag
+  );
+
   const selection = useModSelection(filteredActiveIds, inactiveIds, setInspectedId);
 
   const enableMods = useCallback(
     (idsToEnable: string[], target?: Insertion) => {
       const next = insertMods(activeIds, idsToEnable, target);
       if (next !== activeIds) commitActiveIds(next);
+      updateAutoEnabledDeps((prev) => {
+        const nextAuto = new Set(prev);
+        for (const id of idsToEnable) nextAuto.delete(id.toLowerCase());
+        return nextAuto;
+      });
     },
-    [activeIds, commitActiveIds]
+    [activeIds, commitActiveIds, updateAutoEnabledDeps]
+  );
+
+  const applySmartActivation = useCallback(
+    (requestedIds: string[], acceptedReqIds: string[], target?: Insertion) => {
+      const nextIds = buildSmartActivationIds(activeIds, requestedIds, acceptedReqIds, target);
+      if (nextIds !== activeIds) {
+        commitActiveIds(nextIds);
+      }
+      const reqLower = requestedIds.map((id) => id.toLowerCase());
+      const reqSet = new Set(reqLower);
+      const activeSetNow = new Set(activeIds.map((id) => id.toLowerCase()));
+      updateAutoEnabledDeps((prev) => {
+        const next = new Set(prev);
+        for (const id of reqLower) next.delete(id);
+        for (const rawId of acceptedReqIds) {
+          const id = rawId.toLowerCase();
+          if (!reqSet.has(id) && !activeSetNow.has(id)) {
+            next.add(id);
+          }
+        }
+        return next;
+      });
+    },
+    [activeIds, commitActiveIds, updateAutoEnabledDeps]
+  );
+
+  const toggleFavorite = useCallback(
+    (idLower: string) => {
+      const key = idLower.toLowerCase();
+      const current = modMeta[key] ?? { tags: [] };
+      updateModMeta(key, {
+        ...current,
+        tags: current.tags || [],
+        favorite: !current.favorite,
+      });
+    },
+    [modMeta, updateModMeta]
+  );
+
+  const updateModProtection = useCallback(
+    (idLower: string, patch: Partial<ModProtection>) => {
+      const key = idLower.toLowerCase();
+      const current = modMeta[key] ?? { tags: [] };
+      const merged = {
+        ...getModProtection(current),
+        ...patch,
+      };
+      updateModMeta(key, {
+        ...current,
+        tags: current.tags || [],
+        protection: merged,
+      });
+    },
+    [modMeta, updateModMeta]
+  );
+
+  const disableMods = useCallback(
+    (ids: string[]) => {
+      const { allowed, blocked } = partitionByProtection(
+        ids.map((id) => id.toLowerCase()),
+        modMeta,
+        'deactivate'
+      );
+      if (allowed.length > 0) {
+        order.disableMods(allowed);
+        updateAutoEnabledDeps((prev) => {
+          const next = new Set(prev);
+          for (const id of allowed) next.delete(id);
+          return next;
+        });
+      }
+      if (blocked.length > 0) {
+        showToast(
+          'info',
+          `${blocked.length} deactivation-locked mod(s) stayed active`
+        );
+      }
+    },
+    [modMeta, order, showToast, updateAutoEnabledDeps]
+  );
+
+  const applySmartDeactivation = useCallback(
+    (targetIds: string[], extraRemoveIds: string[]) => {
+      const normTargets = targetIds.map((id) => id.toLowerCase());
+      const normExtras = extraRemoveIds.map((id) => id.toLowerCase());
+      const { allowed: allowedTargets, blocked: blockedTargets } = partitionByProtection(
+        normTargets,
+        modMeta,
+        'deactivate'
+      );
+      const { allowed: allowedExtras, blocked: blockedExtras } = partitionByProtection(
+        normExtras,
+        modMeta,
+        'deactivate'
+      );
+      const blockedCount = blockedTargets.length + blockedExtras.length;
+      if (blockedCount > 0) {
+        showToast('info', `${blockedCount} deactivation-locked mod(s) stayed active`);
+      }
+      if (allowedTargets.length === 0 && allowedExtras.length === 0) return;
+
+      const nextIds = buildSmartDeactivationIds(activeIds, allowedTargets, allowedExtras);
+      commitActiveIds(nextIds);
+
+      const removedSet = new Set([...allowedTargets, ...allowedExtras]);
+      updateAutoEnabledDeps((prev) => {
+        const next = new Set(prev);
+        for (const id of removedSet) next.delete(id);
+        return next;
+      });
+    },
+    [activeIds, commitActiveIds, modMeta, showToast, updateAutoEnabledDeps]
+  );
+
+  const reorderActive = useCallback(
+    (ids: string[], targetId: string, anchorId?: string, after?: boolean) => {
+      const { nextIds, blockedIds } = reorderActiveRespectingLocks(
+        activeIds,
+        ids,
+        targetId,
+        pinnedIds,
+        { anchorId, after }
+      );
+      if (nextIds !== activeIds) {
+        commitActiveIds(nextIds);
+      }
+      if (blockedIds.length > 0) {
+        showToast(
+          'info',
+          `${blockedIds.length} movement-pinned mod(s) stayed in place`
+        );
+      }
+    },
+    [activeIds, commitActiveIds, pinnedIds, showToast]
   );
 
   const moveActiveBlock = useCallback(
     (ids: string[], direction: 'up' | 'down' | 'top' | 'bottom') => {
-      const selSet = new Set(ids.map((i) => i.toLowerCase()));
-      if (selSet.size === 0) return;
-      const arr = [...activeIds];
-
-      if (direction === 'top') {
-        const chosen = arr.filter((id) => selSet.has(id));
-        const rest = arr.filter((id) => !selSet.has(id));
-        commitActiveIds([...chosen, ...rest]);
-        return;
+      const { nextIds, blockedIds } = moveActiveBlockRespectingLocks(
+        activeIds,
+        ids,
+        direction,
+        pinnedIds
+      );
+      if (nextIds !== activeIds) {
+        commitActiveIds(nextIds);
       }
-      if (direction === 'bottom') {
-        const chosen = arr.filter((id) => selSet.has(id));
-        const rest = arr.filter((id) => !selSet.has(id));
-        commitActiveIds([...rest, ...chosen]);
-        return;
+      if (blockedIds.length > 0) {
+        showToast(
+          'info',
+          `${blockedIds.length} movement-pinned mod(s) stayed in place`
+        );
       }
-      if (direction === 'up') {
-        for (let i = 1; i < arr.length; i++) {
-          if (selSet.has(arr[i]) && !selSet.has(arr[i - 1])) {
-            [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
-          }
-        }
-        commitActiveIds(arr);
-        return;
-      }
-      for (let i = arr.length - 2; i >= 0; i--) {
-        if (selSet.has(arr[i]) && !selSet.has(arr[i + 1])) {
-          [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
-        }
-      }
-      commitActiveIds(arr);
     },
-    [activeIds, commitActiveIds]
-  );
-
-  const reorderActiveSingle = useCallback(
-    (fromId: string, toId: string) => {
-      const fromIndex = activeIds.indexOf(fromId);
-      const toIndex = activeIds.indexOf(toId);
-      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return;
-      const next = [...activeIds];
-      const [item] = next.splice(fromIndex, 1);
-      next.splice(toIndex, 0, item);
-      commitActiveIds(next);
-    },
-    [activeIds, commitActiveIds]
+    [activeIds, commitActiveIds, pinnedIds, showToast]
   );
 
   const clearToOfficial = useCallback(() => {
-    const officials = OFFICIAL_IDS.filter((id) => Boolean(catalogById[id]));
-    commitActiveIds(officials);
-  }, [catalogById, commitActiveIds]);
+    const officialInstalled = OFFICIAL_IDS.filter((id) => Boolean(catalogById[id]));
+    const officialSet = new Set(officialInstalled);
+    const missingOfficials = officialInstalled.filter((id) => !activeSet.has(id));
+    const keptActive = activeIds.filter(
+      (id) => officialSet.has(id) || isDeactivateLocked(id, modMeta)
+    );
+    const lockedCount = keptActive.filter((id) => !officialSet.has(id)).length;
+    commitActiveIds([...missingOfficials, ...keptActive]);
+    if (lockedCount > 0) {
+      showToast(
+        'info',
+        `Kept ${lockedCount} deactivation-locked mod(s) alongside official packages`
+      );
+    }
+  }, [activeIds, activeSet, catalogById, commitActiveIds, modMeta, showToast]);
 
   const revertToSaved = useCallback(() => {
     commitActiveIds(savedConfig.activeMods);
@@ -342,6 +620,11 @@ export function useModManager() {
     [showToast]
   );
 
+  const saveModPacks = useCallback(async (next: ModPack[]) => {
+    const saved = await api.saveModPacks(next);
+    setModPacks(saved);
+  }, []);
+
   return {
     loading,
     error,
@@ -354,13 +637,16 @@ export function useModManager() {
     savedConfig,
     setSavedConfig,
     ...order,
+    disableMods,
+    reorderActive,
     inactiveIds,
     filteredActiveIds,
     activeSet,
     isDirty,
     enableMods,
+    applySmartActivation,
+    applySmartDeactivation,
     moveActiveBlock,
-    reorderActiveSingle,
     clearToOfficial,
     revertToSaved,
     diagnostics,
@@ -368,9 +654,19 @@ export function useModManager() {
     updateUserRules,
     modMeta,
     updateModMeta,
+    batchUpdateModMeta,
+    favoriteIds,
+    pinnedIds,
+    lockedIds,
+    manuallyEnabledIds,
+    orphanIds,
+    toggleFavorite,
+    updateModProtection,
     allUserTags,
     modLists,
     setModLists,
+    modPacks,
+    saveModPacks,
     rimSortDbStatus,
     settings,
     setSettings,
@@ -381,6 +677,20 @@ export function useModManager() {
     ...selection,
     filters,
     setFilters,
+    hasActiveFilter,
+    parsedSearch,
+    unknownSearchSources,
+    activeProfileId,
+    setActiveProfileId,
+    activeProfileGroups: activeGroups,
+    createGroup,
+    renameGroup,
+    deleteGroup,
+    setGroupColor,
+    toggleGroupCollapsed,
+    setAllGroupsCollapsed,
+    assignModsToGroup,
+    removeModsFromGroups,
     refreshAll,
     saveModsConfigNow,
     reloadBootstrap: loadBootstrap,

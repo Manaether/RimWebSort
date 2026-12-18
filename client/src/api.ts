@@ -8,6 +8,7 @@ import type {
   BackupEntry,
   BisectSession,
   BootstrapResponse,
+  ColonyTogetherReport,
   RefreshResponse,
   SteamUgcRequest,
   SteamUgcResponse,
@@ -16,7 +17,10 @@ import type {
   SortOption,
   ExportFormat,
   DiagnosticsResult,
+  ModGroupsByProfile,
   ModListEntry,
+  ModPack,
+  ModUpdateReport,
   ModsConfigData,
   ModUserMeta,
   ParsedLogResult,
@@ -73,10 +77,12 @@ export const api = {
       body: JSON.stringify({ activeIds }),
     }),
 
-  sortPreview: (activeIds: string[], tieBreaker?: SortOption) =>
+  sortPreview: (activeIds: string[], tieBreaker?: SortOption, pinnedIds?: string[]) =>
     request<SortPreviewResult>('/api/sort/preview', {
       method: 'POST',
-      body: JSON.stringify({ activeIds, tieBreaker }),
+      body: JSON.stringify(
+        pinnedIds !== undefined ? { activeIds, tieBreaker, pinnedIds } : { activeIds, tieBreaker }
+      ),
     }),
 
   saveModsConfig: (activeMods: string[], knownExpansions?: string[]) =>
@@ -136,6 +142,22 @@ export const api = {
       keepalive: new Blob([body]).size < 64 * 1024,
     });
   },
+  saveModGroups: (groups: ModGroupsByProfile) => {
+    const body = JSON.stringify(groups);
+    return request<ModGroupsByProfile>('/api/mod-groups', {
+      method: 'PUT',
+      body,
+      keepalive: new Blob([body]).size < 64 * 1024,
+    });
+  },
+  saveModPacks: (packs: ModPack[]) => {
+    const body = JSON.stringify(packs);
+    return request<ModPack[]>('/api/mod-packs', {
+      method: 'PUT',
+      body,
+      keepalive: new Blob([body]).size < 64 * 1024,
+    });
+  },
 
   openFolder: (kind: FolderKind, modKey?: string) =>
     request<{ ok: boolean }>('/api/actions/open-folder', {
@@ -164,7 +186,13 @@ export const api = {
     }),
   launchGame: () => request<{ ok: boolean; mode: string }>('/api/actions/launch-game', { method: 'POST' }),
 
+  getModUpdates: () => request<ModUpdateReport>('/api/updates'),
   getPlayerLog: () => request<ParsedLogResult>('/api/logs/player'),
+  getColonyTogetherReport: (activeIds: string[]) =>
+    request<ColonyTogetherReport>('/api/multiplayer/colony-together', {
+      method: 'POST',
+      body: JSON.stringify({ activeIds }),
+    }),
 
   getBisect: () => request<BisectSession | null>('/api/bisect'),
   startBisect: (activeIds: string[], pinnedIds: string[]) =>

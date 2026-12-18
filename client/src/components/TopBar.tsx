@@ -1,25 +1,10 @@
-import React from 'react';
 import {
-  AlertTriangle,
-  ArrowUpDown,
-  Binary,
-  Bookmark,
-  FileText,
-  FolderGit2,
-  HardDrive,
-  Images,
-  Moon,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  RotateCw,
-  Save,
-  Settings,
-  ShieldAlert,
-  Sparkles,
-  Sun,
+  AlertTriangle, Binary, Bookmark, Boxes, FileText, HardDrive, History, Images,
+  Library, ListChecks, Moon, Package, Play, Save, Settings, ShieldAlert,
+  Sparkles, Stethoscope, Sun, Tags, Users,
 } from 'lucide-react';
 import type { BisectSession, DiagnosticsResult } from '../types';
+import { Action, ActionMenu } from './ActionMenu';
 
 interface TopBarProps {
   gameVersion: string;
@@ -27,303 +12,106 @@ interface TopBarProps {
   totalModsCount: number;
   diagnostics: DiagnosticsResult | null;
   isDirty: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
   theme: 'dark' | 'light';
   bisect: BisectSession | null;
-  onUndo: () => void;
-  onRedo: () => void;
-  onOpenSort: () => void;
   onOpenSave: () => void;
   onLaunchGame: () => void;
   onOpenIssues: (filterCategory?: string) => void;
   onOpenModLists: () => void;
+  onOpenPacks: () => void;
   onOpenSaves: () => void;
-  onOpenRules: () => void;
+  onOpenUpdates: () => void;
+  onOpenCategorize: () => void;
   onOpenLogs: () => void;
+  onOpenMultiplayer: () => void;
   onOpenTextures: () => void;
   onOpenBisect: () => void;
   onOpenSettings: () => void;
   onToggleTheme: () => void;
-  onRefresh: () => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({
-  gameVersion,
-  activeCount,
-  totalModsCount,
-  diagnostics,
-  isDirty,
-  canUndo,
-  canRedo,
-  theme,
-  bisect,
-  onUndo,
-  onRedo,
-  onOpenSort,
-  onOpenSave,
-  onLaunchGame,
-  onOpenIssues,
-  onOpenModLists,
-  onOpenSaves,
-  onOpenRules,
-  onOpenLogs,
-  onOpenTextures,
-  onOpenBisect,
-  onOpenSettings,
-  onToggleTheme,
-  onRefresh,
-}) => {
+export function TopBar(props: TopBarProps) {
+  const { diagnostics, isDirty, bisect, onOpenIssues } = props;
   const counts = diagnostics?.counts;
-
   return (
-    <header
-      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b select-none"
-      style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
-      }}
-    >
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2">
-          <div
-            className="w-7 h-7 rounded-md flex items-center justify-center font-bold text-sm tracking-tight"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-          >
-            RW
-          </div>
-          <div className="leading-tight">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-sm tracking-tight">RimWebSort</span>
-              <span
-                className="text-[11px] font-medium px-1.5 py-0.5 rounded tabular-nums"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  color: 'var(--text-secondary)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                v{gameVersion}
-              </span>
-              {isDirty && (
-                <span
-                  className="text-[11px] font-medium px-1.5 py-0.5 rounded"
-                  style={{
-                    backgroundColor: 'var(--warning-bg)',
-                    color: 'var(--warning)',
-                  }}
-                >
-                  Unsaved
-                </span>
-              )}
-              {bisect?.active && (
-                <button
-                  onClick={onOpenBisect}
-                  className="text-[11px] font-semibold px-2 py-0.5 rounded flex items-center gap-1 cursor-pointer btn-transition"
-                  style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
-                >
-                  <Binary className="w-3 h-3" />
-                  Bisect Rd {bisect.round}
-                </button>
-              )}
-            </div>
-            <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-              {activeCount} active / {totalModsCount} installed
-            </div>
+    <header className="app-header flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] select-none">
+      <div className="flex items-center gap-2.5">
+        <div className="size-8 rounded-lg hidden min-[480px]:grid place-items-center bg-[var(--accent)] text-[var(--accent-fg)]">
+          <Boxes size={22} />
+        </div>
+        <div>
+          <h1 className="text-sm font-bold tracking-tight">
+            RimWebSort <span className="hidden min-[440px]:inline text-[11px] font-normal text-[var(--text-secondary)]">v{props.gameVersion}</span>
+          </h1>
+          <div className="text-[11px] tabular-nums text-[var(--text-secondary)]">
+            {props.activeCount} active · {props.totalModsCount} installed
           </div>
         </div>
-
-        {counts && (
-          <div
-            className="flex flex-wrap items-center gap-1.5 pl-2 border-l"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <button
-              onClick={() => onOpenIssues('errors')}
-              className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium tabular-nums cursor-pointer btn-transition"
-              style={{
-                backgroundColor: counts.errors > 0 ? 'var(--danger-bg)' : 'var(--bg-elevated)',
-                color: counts.errors > 0 ? 'var(--danger)' : 'var(--text-muted)',
-              }}
-              title="View errors (missing deps, incompatibilities)"
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              {counts.errors} Errors
-            </button>
-            <button
-              onClick={() => onOpenIssues('warnings')}
-              className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium tabular-nums cursor-pointer btn-transition"
-              style={{
-                backgroundColor: counts.warnings > 0 ? 'var(--warning-bg)' : 'var(--bg-elevated)',
-                color: counts.warnings > 0 ? 'var(--warning)' : 'var(--text-muted)',
-              }}
-              title="View warnings (outdated versions, load order)"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              {counts.warnings} Warnings
-            </button>
-            {counts.outdated > 0 && (
-              <button
-                onClick={() => onOpenIssues('outdated_version')}
-                className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium tabular-nums cursor-pointer btn-transition"
-                style={{
-                  backgroundColor: 'var(--warning-bg)',
-                  color: 'var(--warning)',
-                }}
-              >
-                {counts.outdated} Outdated
-              </button>
-            )}
-            {counts.replacements > 0 && (
-              <button
-                onClick={() => onOpenIssues('replacement')}
-                className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium tabular-nums cursor-pointer btn-transition"
-                style={{
-                  backgroundColor: 'var(--info-bg)',
-                  color: 'var(--info)',
-                }}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {counts.replacements} Upgrades
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <div
-          className="flex items-center rounded-md border overflow-hidden"
-          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
-        >
-          <button
-            onClick={onUndo}
-            disabled={!canUndo}
-            className="p-1.5 hover:bg-white/5 disabled:opacity-35 cursor-pointer disabled:cursor-default btn-transition"
-            title="Undo (Ctrl+Z)"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
+      <nav aria-label="Mod management" className="flex flex-wrap items-center gap-1 max-[960px]:order-last max-[960px]:w-full min-[960px]:border-l min-[960px]:pl-3 border-[var(--border-subtle)]">
+        <ActionMenu icon={Library} label="Library">
+          <Action icon={History} onClick={props.onOpenUpdates}>Mod updates</Action>
+          <Action icon={Tags} onClick={props.onOpenCategorize}>Auto-tag mods</Action>
+          <Action icon={Images} onClick={props.onOpenTextures}>Optimize textures</Action>
+        </ActionMenu>
+        <ActionMenu icon={Bookmark} label="Lists & saves">
+          <Action icon={Bookmark} onClick={props.onOpenModLists}>Mod lists</Action>
+          <Action icon={Package} onClick={props.onOpenPacks}>Mod packs</Action>
+          <Action icon={HardDrive} onClick={props.onOpenSaves}>Game saves</Action>
+        </ActionMenu>
+        <ActionMenu icon={Stethoscope} label="Diagnostics">
+          {counts && <>
+            <Action icon={ListChecks} onClick={() => onOpenIssues()}>All issues</Action>
+            {counts.outdated > 0 && <Action icon={AlertTriangle} onClick={() => onOpenIssues('outdated_version')}>
+              Outdated mods ({counts.outdated})
+            </Action>}
+            {counts.replacements > 0 && <Action icon={Sparkles} onClick={() => onOpenIssues('replacement')}>
+              Suggested upgrades ({counts.replacements})
+            </Action>}
+            <hr />
+          </>}
+          <Action icon={FileText} onClick={props.onOpenLogs}>Game logs</Action>
+          <Action icon={Users} onClick={props.onOpenMultiplayer}>Multiplayer analysis</Action>
+          <Action icon={Binary} onClick={props.onOpenBisect}>Bisect load order</Action>
+        </ActionMenu>
+        {counts && <>
+          <button className="tool-button" title="View errors" aria-label={`${counts.errors} errors`}
+            style={counts.errors ? { color: 'var(--danger)', background: 'var(--danger-bg)' } : undefined}
+            onClick={() => onOpenIssues('errors')}>
+            <ShieldAlert size={14} />{counts.errors}<span className="hidden xl:inline">Errors</span>
           </button>
-          <button
-            onClick={onRedo}
-            disabled={!canRedo}
-            className="p-1.5 border-l hover:bg-white/5 disabled:opacity-35 cursor-pointer disabled:cursor-default btn-transition"
-            style={{ borderColor: 'var(--border-subtle)' }}
-            title="Redo (Ctrl+Y)"
-          >
-            <RotateCw className="w-3.5 h-3.5" />
+          <button className="tool-button" title="View warnings" aria-label={`${counts.warnings} warnings`}
+            style={counts.warnings ? { color: 'var(--warning)', background: 'var(--warning-bg)' } : undefined}
+            onClick={() => onOpenIssues('warnings')}>
+            <AlertTriangle size={14} />{counts.warnings}<span className="hidden xl:inline">Warnings</span>
           </button>
-        </div>
+        </>}
+        {bisect?.active && (
+          <button className="tool-button" onClick={props.onOpenBisect}
+            style={{ color: 'var(--danger)', background: 'var(--danger-bg)' }}>
+            <Binary size={14} /> Bisect round {bisect.round}
+          </button>
+        )}
+      </nav>
 
-        <NavBtn icon={<Bookmark className="w-3.5 h-3.5" />} label="Lists" onClick={onOpenModLists} />
-        <NavBtn icon={<HardDrive className="w-3.5 h-3.5" />} label="Saves" onClick={onOpenSaves} />
-        <NavBtn icon={<FolderGit2 className="w-3.5 h-3.5" />} label="Rules" onClick={onOpenRules} />
-        <NavBtn icon={<FileText className="w-3.5 h-3.5" />} label="Logs" onClick={onOpenLogs} />
-        <NavBtn icon={<Images className="w-3.5 h-3.5" />} label="Textures" onClick={onOpenTextures} />
-        <NavBtn icon={<Binary className="w-3.5 h-3.5" />} label="Bisect" onClick={onOpenBisect} />
-
-        <div className="h-5 w-px mx-0.5" style={{ backgroundColor: 'var(--border-subtle)' }} />
-
-        <button
-          onClick={onOpenSort}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border cursor-pointer btn-transition"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderColor: 'var(--border-strong)',
-            color: 'var(--text-primary)',
-          }}
-          title="Auto-sort load order with diff preview"
-        >
-          <ArrowUpDown className="w-3.5 h-3.5" />
-          Sort
+      <div className="ml-auto flex items-center gap-1.5">
+        <button className="tool-button" title="Toggle dark/light theme" aria-label="Toggle theme" onClick={props.onToggleTheme}>
+          {props.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
-
-        <button
-          onClick={onOpenSave}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer btn-transition"
-          style={{
-            backgroundColor: isDirty ? 'var(--accent)' : 'var(--bg-elevated)',
-            color: isDirty ? 'var(--accent-fg)' : 'var(--text-primary)',
-            border: isDirty ? '1px solid transparent' : '1px solid var(--border-strong)',
-          }}
-          title="Save ModsConfig.xml (Ctrl+S)"
-        >
-          <Save className="w-3.5 h-3.5" />
-          Save
+        <button className="tool-button" title="Settings & paths" aria-label="Settings & paths" onClick={props.onOpenSettings}>
+          <Settings size={16} />
         </button>
-
-        <button
-          onClick={onLaunchGame}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer btn-transition"
-          style={{
-            backgroundColor: 'var(--success-bg)',
-            color: 'var(--success)',
-            border: '1px solid rgba(52, 211, 153, 0.3)',
-          }}
-          title="Launch RimWorld"
-        >
-          <Play className="w-3.5 h-3.5 fill-current" />
-          Run
+        <div className="h-5 w-px mx-1 bg-[var(--border-subtle)]" />
+        {isDirty && <span className="max-lg:sr-only text-xs font-medium text-[var(--warning)] mr-1">Unsaved changes</span>}
+        <button className="tool-button outlined" title="Save ModsConfig.xml (Ctrl+S)" onClick={props.onOpenSave}>
+          <Save size={14} /> Save
+          {isDirty && <span className="lg:hidden size-2 rounded-full bg-[var(--accent)]" title="Unsaved changes" />}
         </button>
-
-        <button
-          onClick={onRefresh}
-          className="p-1.5 rounded-md border cursor-pointer btn-transition"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-secondary)',
-          }}
-          title="Rescan mods & databases"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          onClick={onToggleTheme}
-          className="p-1.5 rounded-md border cursor-pointer btn-transition"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-secondary)',
-          }}
-          title="Toggle dark/light theme"
-        >
-          {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-        </button>
-
-        <button
-          onClick={onOpenSettings}
-          className="p-1.5 rounded-md border cursor-pointer btn-transition"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-secondary)',
-          }}
-          title="Settings & Paths"
-        >
-          <Settings className="w-3.5 h-3.5" />
+        <button className="tool-button primary" title="Launch RimWorld" onClick={props.onLaunchGame}>
+          <Play size={14} className="fill-current" /> Run
         </button>
       </div>
     </header>
   );
-};
-
-const NavBtn: React.FC<{ icon: React.ReactNode; label: string; onClick: () => void }> = ({
-  icon,
-  label,
-  onClick,
-}) => (
-  <button
-    onClick={onClick}
-    className="flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium border cursor-pointer btn-transition hover:brightness-110"
-    style={{
-      backgroundColor: 'var(--bg-elevated)',
-      borderColor: 'var(--border-subtle)',
-      color: 'var(--text-secondary)',
-    }}
-  >
-    {icon}
-    <span className="hidden sm:inline">{label}</span>
-  </button>
-);
+}

@@ -1,6 +1,7 @@
 import type {
   ModRecord,
   RimSortDbs,
+  SortLockConflict,
   SortMovement,
   SortPreviewResult,
   UserRulesFile,
@@ -15,6 +16,7 @@ export function sortLoadOrder(params: {
   rimSortDbs: RimSortDbs;
   userRules: UserRulesFile;
   tieBreaker: SortOption;
+  pinnedIds?: string[];
 }): SortPreviewResult {
   const uniqueIds: string[] = [];
   const originalIndex = new Map<string, number>();
@@ -39,19 +41,21 @@ export function sortLoadOrder(params: {
   }
 
   let ruleCount = 0;
-  const addEdge = (before: string, after: string) => {
+  const edgeReasons = new Map<string, string>();
+  const addEdge = (before: string, after: string, reason: string) => {
     if (before === after || !activeSet.has(before) || !activeSet.has(after)) return;
     const neighbors = adj.get(before)!;
     if (!neighbors.has(after)) {
       neighbors.add(after);
       inDegree.set(after, (inDegree.get(after) || 0) + 1);
+      edgeReasons.set(`${before}\0${after}`, reason);
       ruleCount++;
     }
   };
 
   const presentOfficial = OFFICIAL_IDS.filter((id) => activeSet.has(id));
   for (let i = 1; i < presentOfficial.length; i++) {
-    addEdge(presentOfficial[i - 1], presentOfficial[i]);
+    addEdge(presentOfficial[i - 1], presentOfficial[i], 'Official DLC ordering');
   }
 
   const corePresent = activeSet.has(CORE_ID);
@@ -60,14 +64,16 @@ export function sortLoadOrder(params: {
     const { tier } = merged;
     const explicitBeforeSet = new Set(merged.loadBefore);
 
-    if (tier === 0 && corePresent && !merged.loadAfter.includes(CORE_ID)) addEdge(id, CORE_ID);
+    if (tier === 0 && corePresent && !merged.loadAfter.includes(CORE_ID)) {
+      addEdge(id, CORE_ID, 'Pre-Core framework ordering');
+    }
     if (tier >= 3 && corePresent && !explicitBeforeSet.has(CORE_ID)) {
-      addEdge(CORE_ID, id);
+      addEdge(CORE_ID, id, 'Core must load before mods');
     }
     if (tier >= 3) {
       for (const dlc of presentOfficial) {
         if (dlc !== CORE_ID && !explicitBeforeSet.has(dlc)) {
-          addEdge(dlc, id);
+          addEdge(dlc, id, 'Official DLCs must load before mods');
         }
       }
     }
@@ -77,7 +83,7 @@ export function sortLoadOrder(params: {
         if (otherTier < 5) {
           const otherMerged = mergedMap.get(other)!;
           if (!explicitBeforeSet.has(other) && !otherMerged.loadAfter.includes(id)) {
-            addEdge(other, id);
+            addEdge(other, id, 'Late-load (loadBottom) ordering');
           }
         }
       }
@@ -90,13 +96,13 @@ export function sortLoadOrder(params: {
 
     for (const target of merged.loadAfter) {
       if (activeSet.has(target)) {
-        addEdge(target, id);
+        addEdge(target, id, 'Explicit loadAfter rule');
       }
     }
 
     for (const target of merged.loadBefore) {
       if (activeSet.has(target)) {
-        addEdge(id, target);
+        addEdge(id, target, 'Explicit loadBefore rule');
       }
     }
 
@@ -106,7 +112,7 @@ export function sortLoadOrder(params: {
         if (!activeSet.has(depId)) continue;
         if (explicitBeforeSet.has(depId)) continue;
         if (merged.tier < mergedMap.get(depId)!.tier) continue;
-        addEdge(depId, id);
+        addEdge(depId, id, 'Dependency requirement');
       }
     }
   }
@@ -167,8 +173,75 @@ export function sortLoadOrder(params: {
     }
   }
 
+  const pinnedInput = new Set((params.pinnedIds || []).map((id) => id.toLowerCase()));
+  const pinnedActiveIds = uniqueIds.filter((id) => pinnedInput.has(id));
+  const pinnedSet = new Set(pinnedActiveIds);
+
+  let finalIds = sortedIds;
+  let lockConflicts: SortLockConflict[] | undefined;
+
+  if (pinnedSet.size > 0) {
+    const unlockedSorted = sortedIds.filter((id) => !pinnedSet.has(id));
+    let unlockedCursor = 0;
+    finalIds = uniqueIds.map((id) => (pinnedSet.has(id) ? id : unlockedSorted[unlockedCursor++]));
+
+    const finalIndex = new Map<string, number>();
+    finalIds.forEach((id, idx) => finalIndex.set(id, idx));
+
+    const modName = (id: string) => params.catalogById[id]?.name || id;
+    const seenConflicts = new Set<string>();
+    lockConflicts = [];
+
+    const recordConflict = (
+      lockedModId: string,
+      relatedModId: string,
+      direction: 'mustLoadAfter' | 'mustLoadBefore',
+      reason: string
+    ) => {
+      const key = `${lockedModId}\0${relatedModId}\0${direction}`;
+      if (seenConflicts.has(key)) return;
+      seenConflicts.add(key);
+      lockConflicts!.push({
+        lockedModId,
+        lockedModName: modName(lockedModId),
+        lockedIndex: finalIndex.get(lockedModId)!,
+        relatedModId,
+        relatedModName: modName(relatedModId),
+        direction,
+        reason,
+      });
+    };
+
+    for (const [before, neighbors] of adj.entries()) {
+      const beforeIdx = finalIndex.get(before)!;
+      for (const after of neighbors) {
+        const afterIdx = finalIndex.get(after)!;
+        if (beforeIdx <= afterIdx) continue;
+        if (!pinnedSet.has(before) && !pinnedSet.has(after)) continue;
+
+        const ruleReason = edgeReasons.get(`${before}\0${after}`) || 'Load order rule';
+        if (pinnedSet.has(after)) {
+          recordConflict(
+            after,
+            before,
+            'mustLoadAfter',
+            `${modName(after)} is pinned before ${modName(before)} (${ruleReason})`
+          );
+        }
+        if (pinnedSet.has(before)) {
+          recordConflict(
+            before,
+            after,
+            'mustLoadBefore',
+            `${modName(before)} is pinned after ${modName(after)} (${ruleReason})`
+          );
+        }
+      }
+    }
+  }
+
   const moved: SortMovement[] = [];
-  sortedIds.forEach((id, toIndex) => {
+  finalIds.forEach((id, toIndex) => {
     const fromIndex = originalIndex.get(id)!;
     if (fromIndex !== toIndex) {
       moved.push({
@@ -181,11 +254,17 @@ export function sortLoadOrder(params: {
   });
 
   return {
-    sortedIds,
+    sortedIds: finalIds,
     moved,
     cycles,
     ruleCount,
     tieBreaker: params.tieBreaker,
+    ...(pinnedActiveIds.length > 0
+      ? {
+          pinnedIds: pinnedActiveIds,
+          lockConflicts,
+        }
+      : {}),
   };
 }
 

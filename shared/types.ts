@@ -149,12 +149,24 @@ export interface SortMovement {
   toIndex: number;
 }
 
+export interface SortLockConflict {
+  lockedModId: string;
+  lockedModName: string;
+  lockedIndex: number;
+  relatedModId: string;
+  relatedModName: string;
+  direction: 'mustLoadAfter' | 'mustLoadBefore';
+  reason: string;
+}
+
 export interface SortPreviewResult {
   sortedIds: string[];
   moved: SortMovement[];
   cycles: string[][];
   ruleCount: number;
   tieBreaker: SortOption;
+  pinnedIds?: string[];
+  lockConflicts?: SortLockConflict[];
   beforeLoadOrderIssues?: number;
   afterLoadOrderIssues?: number;
   remainingLoadOrderIssues?: DiagnosticIssue[];
@@ -208,11 +220,29 @@ export interface SaveFileSummary {
   modNames: string[];
 }
 
+export interface ModProtection {
+  lockMove?: boolean;
+  lockDeactivate?: boolean;
+  lockDelete?: boolean;
+}
+
 export interface ModUserMeta {
   tags: string[];
   color?: string;
   notes?: string;
+  favorite?: boolean;
+  protection?: ModProtection;
 }
+
+export interface ModGroup {
+  id: string;
+  name: string;
+  color?: string;
+  collapsed: boolean;
+  modIds: string[];
+}
+
+export type ModGroupsByProfile = Record<string, ModGroup[]>;
 
 export interface AppSettings {
   rimWorldPath: string;
@@ -293,6 +323,8 @@ export interface BootstrapResponse extends RefreshResponse {
   userRules: UserRulesFile;
   modMeta: Record<string, ModUserMeta>;
   modLists: ModListEntry[];
+  modGroups: ModGroupsByProfile;
+  modPacks: ModPack[];
   settings: AppSettings;
   bisect: BisectSession | null;
 }
@@ -321,4 +353,155 @@ export interface SteamUgcResponse {
   results: SteamUgcItemResult[];
   deletedFolders: string[];
   error?: string;
+}
+
+export type ColonyTogetherRiskLevel = 'clean' | 'info' | 'warning' | 'high';
+
+export interface ColonyTogetherProblemRow {
+  id: string;
+  kind: string;
+  severity: 'error' | 'warning' | 'info';
+  message: string;
+  rawMod: string | null;
+  attributedModIds: string[];
+  attributedModNames: string[];
+  count: number;
+  first: number;
+  last: number;
+  example: string;
+}
+
+export interface ColonyTogetherSelfChangingSetting {
+  rawKey: string;
+  packageIdLower: string;
+  modClass: string;
+  keys: string[];
+}
+
+export interface ColonyTogetherModAssessment {
+  packageIdLower: string;
+  name: string;
+  isActive: boolean;
+  riskLevel: ColonyTogetherRiskLevel;
+  runtimeProblemCount: number;
+  runtimeHitTotal: number;
+  scanTotal: number;
+  scanCounts: Record<string, number>;
+  scanExamples: string[];
+  selfChangingSettingKeys: string[];
+  problemKinds: string[];
+}
+
+export interface ColonyTogetherReport {
+  available: boolean;
+  multiplayerModInstalled: boolean;
+  multiplayerModActive: boolean;
+  dataRoot: string;
+  files: {
+    modScan: { exists: boolean; path: string; mtimeMs: number };
+    genericProblems: { exists: boolean; path: string; mtimeMs: number };
+    selfChangingSettings: { exists: boolean; path: string; mtimeMs: number };
+  };
+  role?: string;
+  totals: {
+    runtimeEvents: number;
+    runtimeDistinct: number;
+    scannedMods: number;
+    modsWithScanFindings: number;
+    selfChangingMods: number;
+    activeHighRiskMods: number;
+    activeWarningMods: number;
+    activeCleanMods: number;
+  };
+  scanCategories: Record<string, number>;
+  problemKinds: Record<string, number>;
+  problems: ColonyTogetherProblemRow[];
+  selfChangingSettings: ColonyTogetherSelfChangingSetting[];
+  modAssessments: Record<string, ColonyTogetherModAssessment>;
+}
+
+export interface ModPack {
+  id: string;
+  name: string;
+  description: string;
+  modIds: string[];
+  color?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ModChangeKind =
+  | 'installed'
+  | 'upstream_update'
+  | 'local_edit'
+  | 'generated_dds_only'
+  | 'removed';
+
+export interface ModHistoryRecord {
+  modKey: string;
+  packageId: string;
+  packageIdLower: string;
+  name: string;
+  source: ModSource;
+  sizeBytes: number;
+  mtimeMs: number;
+  supportedVersions: string[];
+  managedDdsCount: number;
+  managedDdsHash: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastUpdatedAt?: string;
+  removedAt?: string;
+}
+
+export interface ModChangeEntry {
+  modKey: string;
+  packageId: string;
+  packageIdLower: string;
+  name: string;
+  source: ModSource;
+  kind: ModChangeKind;
+  reason: string;
+  installedAt?: string;
+  updatedAt?: string;
+  removedAt?: string;
+  previousMtimeMs?: number;
+  currentMtimeMs?: number;
+  previousSizeBytes?: number;
+  currentSizeBytes?: number;
+  managedDdsCount?: number;
+}
+
+export interface ModHistoryFile {
+  lastScanAt?: string;
+  previousScanAt?: string;
+  lastLaunchAt?: string;
+  entries: Record<string, ModHistoryRecord>;
+  previousScanChanges: ModChangeEntry[];
+  launchSnapshot?: Record<
+    string,
+    Pick<
+      ModHistoryRecord,
+      | 'modKey'
+      | 'packageId'
+      | 'packageIdLower'
+      | 'name'
+      | 'source'
+      | 'sizeBytes'
+      | 'mtimeMs'
+      | 'supportedVersions'
+      | 'managedDdsCount'
+      | 'managedDdsHash'
+    >
+  >;
+}
+
+export interface ModUpdateReport {
+  lastScanAt?: string;
+  previousScanAt?: string;
+  lastLaunchAt?: string;
+  totalTracked: number;
+  sincePreviousScan: ModChangeEntry[];
+  sinceLastLaunch: ModChangeEntry[];
+  historyByPackageId: Record<string, ModHistoryRecord>;
 }

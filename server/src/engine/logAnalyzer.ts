@@ -1,8 +1,129 @@
 import { CORE_ID } from '#shared';
 import fs from 'node:fs';
+import path from 'node:path';
 import type { LogEntryItem, ModRecord, ParsedLogResult } from '../types.js';
 
 const MAX_READ_BYTES = 4 * 1024 * 1024;
+const KNOWN_LOG_FILENAMES = ['Player.log', 'latest.log', 'latest'] as const;
+
+export interface LogResolveOptions {
+  configPath?: string;
+  launchArgs?: string;
+}
+
+function statSafe(targetPath: string): fs.Stats | null {
+  try {
+    return fs.statSync(targetPath);
+  } catch {
+    return null;
+  }
+}
+
+function isFile(targetPath: string): boolean {
+  return Boolean(targetPath && statSafe(targetPath)?.isFile());
+}
+
+function isDir(targetPath: string): boolean {
+  return Boolean(targetPath && statSafe(targetPath)?.isDirectory());
+}
+
+function findNewestExistingFile(candidates: string[]): string | undefined {
+  let bestPath: string | undefined;
+  let bestMtime = -Infinity;
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (!candidate || seen.has(candidate)) continue;
+    seen.add(candidate);
+    const stat = statSafe(candidate);
+    if (stat?.isFile() && stat.mtimeMs >= bestMtime) {
+      bestMtime = stat.mtimeMs;
+      bestPath = candidate;
+    }
+  }
+  return bestPath;
+}
+
+function findBestLogInDir(dir: string): string | undefined {
+  if (!isDir(dir)) return undefined;
+  const known = findNewestExistingFile(KNOWN_LOG_FILENAMES.map((name) => path.join(dir, name)));
+  if (known) return known;
+
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    const logFiles = entries
+      .filter((entry) => entry.isFile() && /\.log$/i.test(entry.name))
+      .map((entry) => path.join(dir, entry.name));
+    const nonPrev = logFiles.filter((filePath) => !/-prev\.log$/i.test(path.basename(filePath)));
+    return findNewestExistingFile(nonPrev.length > 0 ? nonPrev : logFiles);
+  } catch {
+    return undefined;
+  }
+}
+
+function extractLogFileArg(launchArgs?: string): string | undefined {
+  if (!launchArgs) return undefined;
+  const match = /(?:^|\s)-logfile(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/i.exec(launchArgs);
+  const value = match?.[1] || match?.[2] || match?.[3];
+  return value?.trim() || undefined;
+}
+
+export function resolvePlayerLogPath(configuredPath: string, options?: LogResolveOptions): string {
+  const trimmed = configuredPath.trim();
+  if (trimmed && isFile(trimmed)) return trimmed;
+  if (trimmed && isDir(trimmed)) {
+    return findBestLogInDir(trimmed) ?? trimmed;
+  }
+
+  const argLog = extractLogFileArg(options?.launchArgs);
+  if (argLog) {
+    if (isFile(argLog)) return argLog;
+    if (isDir(argLog)) {
+      const fromArgDir = findBestLogInDir(argLog);
+      if (fromArgDir) return fromArgDir;
+    }
+  }
+
+  const baseDirs: string[] = [];
+  const addBaseDir = (dir: string) => {
+    if (dir && dir !== '.' && !baseDirs.includes(dir)) baseDirs.push(dir);
+  };
+
+  if (trimmed) {
+    const parent = path.dirname(trimmed);
+    addBaseDir(parent);
+    if (path.basename(parent).toLowerCase() === 'logs') {
+      addBaseDir(path.dirname(parent));
+    }
+  }
+  if (options?.configPath?.trim()) {
+    addBaseDir(path.dirname(path.dirname(options.configPath.trim())));
+  }
+
+  const knownCandidates: string[] = [];
+  for (const base of baseDirs) {
+    for (const name of KNOWN_LOG_FILENAMES) {
+      knownCandidates.push(path.join(base, 'Logs', name));
+    }
+    for (const name of KNOWN_LOG_FILENAMES) {
+      knownCandidates.push(path.join(base, name));
+    }
+  }
+
+  const newestKnown = findNewestExistingFile(knownCandidates);
+  if (newestKnown) return newestKnown;
+
+  const fallbackFromDirs: string[] = [];
+  for (const base of baseDirs) {
+    const logsSub = findBestLogInDir(path.join(base, 'Logs'));
+    if (logsSub) fallbackFromDirs.push(logsSub);
+    const rootSub = findBestLogInDir(base);
+    if (rootSub) fallbackFromDirs.push(rootSub);
+  }
+  const newestFallback = findNewestExistingFile(fallbackFromDirs);
+  if (newestFallback) return newestFallback;
+
+  return trimmed || configuredPath;
+}
 
 function readTailUtf8(filePath: string): { text: string; sizeBytes: number; mtimeMs: number } {
   const stat = fs.statSync(filePath);
@@ -26,12 +147,14 @@ function readTailUtf8(filePath: string): { text: string; sizeBytes: number; mtim
 
 export function parsePlayerLog(
   logPath: string,
-  activeMods: ModRecord[]
+  activeMods: ModRecord[],
+  options?: LogResolveOptions
 ): ParsedLogResult {
-  if (!logPath || !fs.existsSync(logPath)) {
+  const resolvedPath = resolvePlayerLogPath(logPath, options);
+  if (!resolvedPath || !isFile(resolvedPath)) {
     return {
       exists: false,
-      path: logPath,
+      path: resolvedPath,
       sizeBytes: 0,
       mtimeMs: 0,
       entries: [],
@@ -39,7 +162,7 @@ export function parsePlayerLog(
     };
   }
 
-  const { text, sizeBytes, mtimeMs } = readTailUtf8(logPath);
+  const { text, sizeBytes, mtimeMs } = readTailUtf8(resolvedPath);
   const lines = text.split(/\r?\n/);
 
   const matchers: Array<{
@@ -128,7 +251,7 @@ export function parsePlayerLog(
 
   return {
     exists: true,
-    path: logPath,
+    path: resolvedPath,
     sizeBytes,
     mtimeMs,
     entries,

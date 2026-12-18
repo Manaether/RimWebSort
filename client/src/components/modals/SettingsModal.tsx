@@ -82,7 +82,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSaved,
           onChange={(v) => setForm({ ...form, savesPath: v })}
         />
         <Field
-          label="Player.log Path"
+          label="Game Log Path (file or Logs folder)"
           value={form.playerLogPath}
           onChange={(v) => setForm({ ...form, playerLogPath: v })}
         />

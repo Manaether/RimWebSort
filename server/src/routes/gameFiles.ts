@@ -8,6 +8,7 @@ import path from 'node:path';
 import { listBackups, readModsConfig, restoreBackup, saveModsConfigWithBackup } from '../parsers/modsConfigParser.js';
 import { listSaveFiles, parseSaveFileMeta } from '../parsers/saveParser.js';
 import { parsePlayerLog } from '../engine/logAnalyzer.js';
+import { analyzeColonyTogether } from '../engine/colonyTogetherAnalyzer.js';
 import type { ModsConfigData } from '../types.js';
 import { isWithinRoot } from '../services/paths.js';
 
@@ -87,7 +88,30 @@ export function registerGameFilesRoutes(router: Router, { store, getState }: Rou
     const activeMods = modsConfig.activeMods
       .map((id) => state.catalogById[id])
       .filter(Boolean);
-    const result = parsePlayerLog(settings.playerLogPath, activeMods);
+    const result = parsePlayerLog(settings.playerLogPath, activeMods, {
+      configPath: settings.configPath,
+      launchArgs: settings.launchArgs,
+    });
     res.json(result);
+  });
+
+  const colonyTogetherSchema = z.object({
+    activeIds: z.array(z.string()).optional(),
+  });
+
+  router.post('/multiplayer/colony-together', (req: Request, res: Response) => {
+    const data = parseBody(colonyTogetherSchema, req.body ?? {}, res);
+    if (!data) return;
+    const settings = store.getSettings();
+    const state = getState();
+    const activeIds = data.activeIds ?? readModsConfig(settings.configPath).activeMods;
+    const dataRoot = path.dirname(path.dirname(settings.configPath));
+    res.json(
+      analyzeColonyTogether({
+        dataRoot,
+        activeIds,
+        catalogById: state.catalogById,
+      })
+    );
   });
 }

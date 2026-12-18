@@ -9,6 +9,7 @@ import { FOLDER_KINDS, STEAM_APP_ID } from '#shared';
 import { resolveAboutXmlPath } from '../parsers/aboutParser.js';
 import type { AppSettings } from '../types.js';
 import { isWithinRoot, openPathWithShell } from '../services/paths.js';
+import { recordLaunchSnapshot } from '../engine/updateTracker.js';
 
 export function registerActionsRoutes(router: Router, { store, getState, invalidateCache }: RouteContext) {
   const getAllowedModRoots = (settings: AppSettings): string[] => [
@@ -118,6 +119,13 @@ export function registerActionsRoutes(router: Router, { store, getState, invalid
         stdio: 'ignore',
       });
       child.unref();
+      store.saveModHistory(
+        recordLaunchSnapshot({
+          history: store.getModHistory(),
+          mods: getState().mods,
+          dataDir: store.dataDir,
+        })
+      );
       res.json({ ok: true, mode: 'exe' });
       return;
     }
@@ -125,6 +133,13 @@ export function registerActionsRoutes(router: Router, { store, getState, invalid
     const argStr = args.length > 0 ? `//${args.join(' ')}` : '';
     const steamUrl = `steam://rungameid/${STEAM_APP_ID}${argStr}`;
     openPathWithShell(steamUrl);
+    store.saveModHistory(
+      recordLaunchSnapshot({
+        history: store.getModHistory(),
+        mods: getState().mods,
+        dataDir: store.dataDir,
+      })
+    );
     res.json({ ok: true, mode: 'steam', url: steamUrl });
   });
 }

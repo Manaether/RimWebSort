@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
-import type { AppSettings, BisectSession, ModListEntry, ModUserMeta, UserRulesFile } from './types.js';
+import { resolvePlayerLogPath } from './engine/logAnalyzer.js';
+import type { AppSettings, BisectSession, ModGroupsByProfile, ModHistoryFile, ModListEntry, ModPack, ModUserMeta, UserRulesFile } from './types.js';
 
 export const PROJECT_ROOT = path.dirname(createRequire(import.meta.url).resolve('#manifest'));
 export const DEFAULT_DATA_DIR = path.join(PROJECT_ROOT, 'data');
@@ -76,7 +77,9 @@ export function detectDefaultSettings(): AppSettings {
   const localLowBase = path.join(home, 'AppData', 'LocalLow', 'Ludeon Studios', 'RimWorld by Ludeon Studios');
   const configPath = path.join(localLowBase, 'Config', 'ModsConfig.xml');
   const savesPath = path.join(localLowBase, 'Saves');
-  const playerLogPath = path.join(localLowBase, 'Player.log');
+  const playerLogPath = resolvePlayerLogPath(path.join(localLowBase, 'Logs', 'Player.log'), {
+    configPath,
+  });
 
   const rimSortCandidates = [
     path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'RimSort'),
@@ -182,6 +185,33 @@ export class DataStore {
 
   saveModMeta(meta: Record<string, ModUserMeta>): void {
     writeJsonAtomic(path.join(this.dataDir, 'mod-meta.json'), meta);
+  }
+
+  getModGroups(): ModGroupsByProfile {
+    return readJsonSafe<ModGroupsByProfile>(path.join(this.dataDir, 'mod-groups.json'), {});
+  }
+
+  saveModGroups(groups: ModGroupsByProfile): void {
+    writeJsonAtomic(path.join(this.dataDir, 'mod-groups.json'), groups);
+  }
+
+  getModPacks(): ModPack[] {
+    return readJsonSafe<ModPack[]>(path.join(this.dataDir, 'mod-packs.json'), []);
+  }
+
+  saveModPacks(packs: ModPack[]): void {
+    writeJsonAtomic(path.join(this.dataDir, 'mod-packs.json'), packs);
+  }
+
+  getModHistory(): ModHistoryFile {
+    return readJsonSafe<ModHistoryFile>(path.join(this.dataDir, 'mod-history.json'), {
+      entries: {},
+      previousScanChanges: [],
+    });
+  }
+
+  saveModHistory(history: ModHistoryFile): void {
+    writeJsonAtomic(path.join(this.dataDir, 'mod-history.json'), history);
   }
 
   getBisect(): BisectSession | null {

@@ -1,5 +1,133 @@
 @import "tailwindcss";
 
+.mod-workspace {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr) clamp(315px, 28vw, 410px);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 390px;
+  gap: 10px;
+  padding: 10px;
+}
+
+.mod-rail { flex-direction: column; }
+
+@media (width < 1080px) {
+  .mod-workspace {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr);
+    grid-template-rows: max(360px, 58vh) max(480px, 70vh);
+    flex: none;
+  }
+
+  .mod-workspace > aside { grid-column: 1 / -1; }
+}
+
+@media (width < 730px) {
+  .mod-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max(300px, 42vh) auto max(300px, 42vh) max(480px, 75vh);
+  }
+
+  .mod-rail { flex-direction: row; }
+  .mod-rail > button:nth-child(-n+2) svg { transform: rotate(90deg); }
+}
+
+.tool-button,
+.action-menu button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms, color 140ms;
+}
+
+.tool-button {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-button.outlined {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+}
+
+.tool-button:hover:not(:disabled),
+.tool-button:has(+ :popover-open),
+.action-menu button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.tool-button.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  padding-inline: 14px;
+  font-weight: 650;
+}
+
+.tool-button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.action-menu {
+  position: fixed;
+  margin: 0;
+  padding: 5px;
+  overflow: auto;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 24%);
+}
+
+.action-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.action-menu hr {
+  margin: 4px;
+  color: var(--border-subtle);
+}
+
+.tool-button:disabled,
+.action-menu button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+@media (width < 480px) {
+  .app-header {
+    column-gap: 4px;
+    padding-inline: 10px;
+  }
+
+  .app-header .tool-button {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+
+  .app-header nav .tool-button[popovertarget] svg:first-child {
+    display: none;
+  }
+}
+
+.tool-button:focus-visible,
+.action-menu button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 :root {
   color-scheme: dark;
   --bg-canvas: #0e1116;

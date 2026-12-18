@@ -1,6 +1,6 @@
 import { SORT_OPTIONS, type SortOption } from '#shared';
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, AlertTriangle } from 'lucide-react';
+import { ArrowRight, AlertTriangle, Pin } from 'lucide-react';
 import { api } from '../../api';
 import type { SortPreviewResult } from '../../types';
 import { ModalShell } from './ModalShell';
@@ -13,6 +13,7 @@ const sortLabels: Record<SortOption, string> = {
 interface SortPreviewModalProps {
   activeIds: string[];
   initialTieBreaker: SortOption;
+  pinnedIds?: string[];
   onApply: (sortedIds: string[]) => void;
   onClose: () => void;
 }
@@ -20,6 +21,7 @@ interface SortPreviewModalProps {
 export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
   activeIds,
   initialTieBreaker,
+  pinnedIds,
   onApply,
   onClose,
 }) => {
@@ -33,7 +35,7 @@ export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
     setLoading(true);
     setError(null);
     api
-      .sortPreview(activeIds, tieBreaker)
+      .sortPreview(activeIds, tieBreaker, pinnedIds)
       .then((res) => {
         if (!cancelled) setPreview(res);
       })
@@ -46,7 +48,9 @@ export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeIds, tieBreaker]);
+  }, [activeIds, tieBreaker, pinnedIds]);
+
+  const pinnedCount = preview?.pinnedIds?.length ?? pinnedIds?.length ?? 0;
 
   return (
     <ModalShell
@@ -54,6 +58,8 @@ export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
       subtitle={
         preview
           ? `Evaluated ${preview.ruleCount} constraints · ${preview.moved.length} mod(s) will move${
+              pinnedCount > 0 ? ` · ${pinnedCount} pinned` : ''
+            }${
               preview.beforeLoadOrderIssues !== undefined &&
               preview.afterLoadOrderIssues !== undefined
                 ? ` · Load-order warnings: ${preview.beforeLoadOrderIssues} → ${preview.afterLoadOrderIssues}`
@@ -123,6 +129,44 @@ export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
         )}
 
         {preview &&
+          preview.lockConflicts &&
+          preview.lockConflicts.length > 0 && (
+            <div
+              className="rounded-md border p-2.5 space-y-1.5"
+              style={{
+                backgroundColor: 'var(--warning-bg)',
+                borderColor: 'var(--warning)',
+              }}
+            >
+              <div
+                className="font-semibold flex items-center gap-1.5"
+                style={{ color: 'var(--warning)' }}
+              >
+                <Pin className="w-3.5 h-3.5" />
+                Pinned Position Conflicts ({preview.lockConflicts.length})
+              </div>
+              <div className="max-h-36 overflow-y-auto space-y-1">
+                {preview.lockConflicts.map((conflict, idx) => (
+                  <div
+                    key={`${conflict.lockedModId}-${conflict.relatedModId}-${conflict.direction}-${idx}`}
+                    className="text-[11px]"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="font-semibold">
+                      {conflict.lockedModName} (#{conflict.lockedIndex + 1})
+                    </span>{' '}
+                    vs{' '}
+                    <span className="font-semibold">
+                      {conflict.relatedModName}
+                    </span>
+                    : {conflict.reason}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+        {preview &&
           preview.remainingLoadOrderIssues &&
           preview.remainingLoadOrderIssues.length > 0 && (
             <div
@@ -146,6 +190,7 @@ export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
         {preview &&
           preview.moved.length === 0 &&
           preview.cycles.length === 0 &&
+          (preview.lockConflicts?.length ?? 0) === 0 &&
           (preview.remainingLoadOrderIssues?.length ?? 0) === 0 && (
             <div className="p-6 text-center" style={{ color: 'var(--success)' }}>
               Your active load order already satisfies all sorting rules with 0 load-order warnings!

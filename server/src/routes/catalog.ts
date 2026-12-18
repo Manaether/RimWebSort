@@ -9,6 +9,7 @@ import { resolvePreviewPath } from '../parsers/aboutParser.js';
 import { readModsConfig } from '../parsers/modsConfigParser.js';
 import { runDiagnostics } from '../engine/diagnostics.js';
 import { sortLoadOrder } from '../engine/sorter.js';
+import { reconcileModHistory } from '../engine/updateTracker.js';
 
 export function registerCatalogRoutes(router: Router, { store, getState, rebuildCache }: RouteContext) {
   function snapshot(state: ReturnType<typeof getState>) {
@@ -22,6 +23,12 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
       rimSortDbs: state.rimSortDbs,
       userRules,
     });
+    const { nextHistory } = reconcileModHistory({
+      previous: store.getModHistory(),
+      mods: state.mods,
+      dataDir: store.dataDir,
+    });
+    store.saveModHistory(nextHistory);
     const refresh = {
       gameVersion: state.gameVersion,
       mods: state.mods,
@@ -41,12 +48,23 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
       userRules,
       modMeta: store.getModMeta(),
       modLists: store.getModLists(),
+      modGroups: store.getModGroups(),
+      modPacks: store.getModPacks(),
       bisect: store.getBisect(),
     } satisfies BootstrapResponse);
   });
 
   router.post('/refresh', (_req: Request, res: Response) => {
     res.json(snapshot(rebuildCache()).refresh);
+  });
+
+  router.get('/updates', (_req: Request, res: Response) => {
+    const { report } = reconcileModHistory({
+      previous: store.getModHistory(),
+      mods: getState().mods,
+      dataDir: store.dataDir,
+    });
+    res.json(report);
   });
 
   router.get('/preview/:modKey', (req: Request, res: Response) => {
@@ -68,6 +86,7 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
   const activeIdsSchema = z.object({
     activeIds: z.array(z.string()),
     tieBreaker: z.enum(SORT_OPTIONS).optional(),
+    pinnedIds: z.array(z.string()).optional(),
   });
 
   router.post('/diagnostics', (req: Request, res: Response) => {
@@ -91,12 +110,18 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
     const settings = store.getSettings();
     const state = getState();
     const userRules = store.getUserRules();
+    const pinnedIds =
+      data.pinnedIds ??
+      Object.entries(store.getModMeta())
+        .filter(([, m]) => m.protection?.lockMove)
+        .map(([id]) => id);
     const result = sortLoadOrder({
       activeIds: data.activeIds,
       catalogById: state.catalogById,
       rimSortDbs: state.rimSortDbs,
       userRules,
       tieBreaker: data.tieBreaker || settings.tieBreaker,
+      pinnedIds,
     });
     const beforeDiag = runDiagnostics({
       activeIds: data.activeIds,

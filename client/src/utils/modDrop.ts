@@ -46,3 +46,40 @@ export function insertMods(active: string[], ids: string[], target?: Insertion) 
   next.splice(index + (target?.after ? 1 : 0), 0, ...added);
   return next;
 }
+
+export function reorderMods(
+  active: string[],
+  movedIds: string[],
+  targetId: string,
+  options?: { anchorId?: string; after?: boolean },
+): string[] {
+  if (!movedIds.length) return active;
+  const targetOrigIdx = active.indexOf(targetId);
+  if (targetOrigIdx < 0) return active;
+
+  const movedSet = new Set(movedIds);
+  if (movedSet.has(targetId)) return active;
+
+  const block = active.filter((id) => movedSet.has(id));
+  if (!block.length) return active;
+
+  const blockSet = new Set(block);
+  const anchor =
+    options?.anchorId !== undefined && blockSet.has(options.anchorId)
+      ? options.anchorId
+      : block[0];
+  const insertAfter =
+    options?.after !== undefined
+      ? options.after
+      : active.indexOf(anchor) < targetOrigIdx;
+
+  const remaining = active.filter((id) => !blockSet.has(id));
+  const targetIdx = remaining.indexOf(targetId);
+  if (targetIdx < 0) return active;
+
+  remaining.splice(insertAfter ? targetIdx + 1 : targetIdx, 0, ...block);
+  if (remaining.length === active.length && remaining.every((id, i) => id === active[i])) {
+    return active;
+  }
+  return remaining;
+}

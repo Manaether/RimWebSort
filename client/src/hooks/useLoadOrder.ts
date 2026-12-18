@@ -1,4 +1,5 @@
 import { useCallback, useReducer } from 'react';
+import { reorderMods } from '../utils/modDrop';
 
 interface History {
   past: string[][];
@@ -8,6 +9,7 @@ interface History {
 
 type Action =
   | { type: 'reset' | 'commit' | 'disable'; ids: string[] }
+  | { type: 'reorder'; ids: string[]; targetId: string; anchorId?: string; after?: boolean }
   | { type: 'undo' | 'redo' };
 
 export const emptyHistory: History = { past: [], activeIds: [], future: [] };
@@ -23,6 +25,14 @@ export function reduceLoadOrder(state: History, action: Action): History {
     case 'redo':
       if (!future.length) return state;
       return { past: [...past, activeIds], activeIds: future[future.length - 1], future: future.slice(0, -1) };
+    case 'reorder': {
+      const next = reorderMods(activeIds, action.ids, action.targetId, {
+        anchorId: action.anchorId,
+        after: action.after,
+      });
+      if (next === activeIds) return state;
+      return { past: [...past.slice(-39), activeIds], activeIds: next, future: [] };
+    }
     default: {
       const ids = action.ids.map((id) => id.toLowerCase());
       const remove = new Set(ids);
@@ -42,6 +52,11 @@ export function useLoadOrder() {
     reset: useCallback((ids: string[]) => dispatch({ type: 'reset', ids }), []),
     commitActiveIds: useCallback((ids: string[]) => dispatch({ type: 'commit', ids }), []),
     disableMods: useCallback((ids: string[]) => dispatch({ type: 'disable', ids }), []),
+    reorderActive: useCallback(
+      (ids: string[], targetId: string, anchorId?: string, after?: boolean) =>
+        dispatch({ type: 'reorder', ids, targetId, anchorId, after }),
+      []
+    ),
     undo: useCallback(() => dispatch({ type: 'undo' }), []),
     redo: useCallback(() => dispatch({ type: 'redo' }), []),
   };

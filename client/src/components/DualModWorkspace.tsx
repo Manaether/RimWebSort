@@ -3,6 +3,13 @@ import {
 } from '@dnd-kit/core';
 import { ACTIVE_VIEWPORT, INACTIVE_VIEWPORT, detectModDrop, draggedIds, type Insertion } from '../utils/modDrop';
 import { activeDependents } from '../utils/dependents';
+import { partitionByProtection } from '../utils/modProtection';
+import {
+  planSmartActivation,
+  planSmartDeactivation,
+  type SmartActivationPlan,
+  type SmartDeactivationPlan,
+} from '../utils/smartDependencies';
 import { BulkModActions, type BulkRequest } from './BulkModActions';
 import React, { useState } from 'react';
 import {
@@ -12,21 +19,49 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpToLine,
+  ArrowUpDown,
+  Ellipsis,
+  FolderGit2,
+  Redo2,
+  Undo2,
+  Check,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Eraser,
+  FolderPlus,
   RotateCcw,
   Wand2,
+  X,
 } from 'lucide-react';
 import type {
   DiagnosticsResult,
+  ModGroup,
+  ModProtection,
   ModRecord,
   ModUserMeta,
   UserRulesFile,
 } from '../types';
+import { makeSteamWebUrl, type ModRemovalMode } from '#shared';
+import { api } from '../api';
+import type { InactiveSortMode } from '../hooks/useModManager';
+import { Action, ActionMenu } from './ActionMenu';
 import { ModListPane } from './ModListPane';
+import { ModContextMenu } from './ModContextMenu';
 import { InspectorPane } from './InspectorPane';
 import { BulkDeleteModal } from './modals/BulkDeleteModal';
+import { BulkOperationsModal } from './modals/BulkOperationsModal';
+import { DependencyPreviewModal } from './modals/DependencyPreviewModal';
+import { ModRemovalConfirmModal } from './modals/ModRemovalConfirmModal';
 
 interface DualModWorkspaceProps {
+  inactiveSort: InactiveSortMode;
+  onInactiveSortChange: (mode: InactiveSortMode) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onOpenSort: () => void;
+  onOpenRules: () => void;
   activeIds: string[];
   filteredActiveIds: string[];
   inactiveIds: string[];
@@ -34,8 +69,11 @@ interface DualModWorkspaceProps {
   diagnostics: DiagnosticsResult | null;
   userRules: UserRulesFile;
   modMeta: Record<string, ModUserMeta>;
+  allTags?: string[];
+  hasActiveFilter?: boolean;
   selectedInactive: Set<string>;
   selectedActive: Set<string>;
+  manuallyEnabledIds: Set<string>;
   inspectedId: string;
   gameMajorMinor: string;
   onSelectInactive: (id: string, e: React.MouseEvent) => void;
@@ -43,17 +81,42 @@ interface DualModWorkspaceProps {
   onInspect: (id: string) => void;
   onEnableMods: (ids: string[], target?: Insertion) => void;
   onDisableMods: (ids: string[]) => void;
+  onApplySmartActivation: (
+    requestedIds: string[],
+    acceptedReqIds: string[],
+    target?: Insertion
+  ) => void;
+  onApplySmartDeactivation: (targetIds: string[], extraRemoveIds: string[]) => void;
   onMoveBlock: (ids: string[], dir: 'up' | 'down' | 'top' | 'bottom') => void;
-  onReorderSingle: (fromId: string, toId: string) => void;
+  onReorderActive: (ids: string[], targetId: string, anchorId?: string, after?: boolean) => void;
   onClearToOfficial: () => void;
   onRevert: () => void;
   onUpdateUserRules: (rules: UserRulesFile) => Promise<void>;
   onUpdateModMeta: (idLower: string, meta: ModUserMeta) => void;
+  onBatchUpdateModMeta: (patches: Record<string, ModUserMeta>) => void;
+  onToggleFavorite: (idLower: string) => void;
+  onUpdateProtection: (idLower: string, patch: Partial<ModProtection>) => void;
+  activeGroups: ModGroup[];
+  onCreateGroup: (name: string, modIds?: string[], color?: string) => void;
+  onRenameGroup: (groupId: string, name: string) => void;
+  onDeleteGroup: (groupId: string) => void;
+  onToggleGroupCollapsed: (groupId: string) => void;
+  onSetAllGroupsCollapsed: (collapsed: boolean) => void;
+  onAssignModsToGroup: (groupId: string, modIds: string[]) => void;
+  onRemoveModsFromGroups: (modIds: string[]) => void;
   onRefresh: () => Promise<void>;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
 
 export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
+  inactiveSort,
+  onInactiveSortChange,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onOpenSort,
+  onOpenRules,
   activeIds,
   filteredActiveIds,
   inactiveIds,
@@ -61,8 +124,11 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
   diagnostics,
   userRules,
   modMeta,
+  allTags,
+  hasActiveFilter,
   selectedInactive,
   selectedActive,
+  manuallyEnabledIds,
   inspectedId,
   gameMajorMinor,
   onSelectInactive,
@@ -70,31 +136,65 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
   onInspect,
   onEnableMods,
   onDisableMods,
+  onApplySmartActivation,
+  onApplySmartDeactivation,
   onMoveBlock,
-  onReorderSingle,
+  onReorderActive,
   onClearToOfficial,
   onRevert,
   onUpdateUserRules,
   onUpdateModMeta,
+  onBatchUpdateModMeta,
+  onToggleFavorite,
+  onUpdateProtection,
+  activeGroups,
+  onCreateGroup,
+  onRenameGroup,
+  onDeleteGroup,
+  onToggleGroupCollapsed,
+  onSetAllGroupsCollapsed,
+  onAssignModsToGroup,
+  onRemoveModsFromGroups,
   onRefresh,
   onToast,
 }) => {
-  const [disableGuard, setDisableGuard] = useState<{
-    requested: string[];
-    dependents: string[];
-  } | null>(null);
+  const [depPreview, setDepPreview] = useState<
+    | { mode: 'activate'; plan: SmartActivationPlan; target?: Insertion; inspectId?: string }
+    | { mode: 'deactivate'; plan: SmartDeactivationPlan }
+    | null
+  >(null);
   const [bulkDeleteState, setBulkDeleteState] = useState<BulkRequest | null>(null);
+  const [bulkOpsIds, setBulkOpsIds] = useState<string[] | null>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [contextMenu, setContextMenu] = useState<{
+    idLower: string;
+    isActive: boolean;
+    anchor: { x: number; y: number };
+    triggerEl?: HTMLElement | null;
+  } | null>(null);
+  const [singleRemoval, setSingleRemoval] = useState<{
+    mode: ModRemovalMode;
+    mod: ModRecord;
+  } | null>(null);
 
   const activeSet = React.useMemo(() => new Set(activeIds), [activeIds]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOrigin, setDragOrigin] = useState<'active' | 'inactive' | null>(null);
   const [disabling, setDisabling] = useState(false);
-  const dragSelection = disabling ? selectedActive : selectedInactive;
-  const dragCount = dragId && dragSelection.has(dragId) ? dragSelection.size : 1;
+  const dragCount = dragId && dragOrigin
+    ? draggedIds(
+        dragId,
+        dragOrigin === 'active' ? filteredActiveIds : inactiveIds,
+        dragOrigin === 'active' ? selectedActive : selectedInactive
+      ).length
+    : 0;
 
   const resetDrag = () => {
     setDragId(null);
+    setDragOrigin(null);
     setDisabling(false);
   };
 
@@ -106,8 +206,16 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
       if (over.id === INACTIVE_VIEWPORT) {
         const ids = draggedIds(id, filteredActiveIds, selectedActive);
         if (ids.length) requestDisable(ids);
-      } else if (typeof over.id === 'string' && id !== over.id) {
-        onReorderSingle(id, over.id);
+      } else {
+        const ids = draggedIds(id, filteredActiveIds, selectedActive);
+        if (ids.length > 0 && typeof over.id === 'string' && !ids.includes(over.id)) {
+          const { allowed } = partitionByProtection(ids, modMeta, 'move');
+          if (allowed.length === 0) {
+            onToast('info', `${ids.length} movement-pinned mod(s) stayed in place`);
+            return;
+          }
+          onReorderActive(ids, over.id, id);
+        }
       }
       return;
     }
@@ -116,35 +224,79 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
     const target = over.id === ACTIVE_VIEWPORT
       ? undefined
       : { id: String(over.id), after: Boolean(collisions?.[0]?.data?.after) };
+    requestEnable(ids, target, id);
+  };
+
+  const requestEnable = (ids: string[], target?: Insertion, inspectId?: string) => {
+    const plan = planSmartActivation({ targetIds: ids, activeIds, catalogById });
+    if (plan.needsPreview) {
+      setDepPreview({ mode: 'activate', plan, target, inspectId });
+      return;
+    }
     onEnableMods(ids, target);
-    onInspect(id);
+    if (inspectId) onInspect(inspectId);
   };
 
   const requestDisable = (ids: string[]) => {
-    const reqSet = new Set(ids.map((i) => i.toLowerCase()));
-    const dependents = activeDependents(reqSet, activeSet, diagnostics?.dependentsByMod);
-    if (dependents.length) {
-      setDisableGuard({ requested: [...reqSet], dependents });
+    const normalized = ids.map((i) => i.toLowerCase());
+    const { allowed, blocked } = partitionByProtection(normalized, modMeta, 'deactivate');
+    if (blocked.length > 0) {
+      onToast('info', `${blocked.length} mod(s) are locked against deactivation`);
+    }
+    if (allowed.length === 0) return;
+
+    const plan = planSmartDeactivation({
+      targetIds: allowed,
+      activeIds,
+      catalogById,
+      manuallyEnabledIds,
+      dependentsByMod: diagnostics?.dependentsByMod,
+      modMeta,
+    });
+    if (plan.needsPreview) {
+      setDepPreview({ mode: 'deactivate', plan });
       return;
     }
-    onDisableMods([...reqSet]);
+    onDisableMods(allowed);
   };
 
+  const openContextMenu = (
+    idLower: string,
+    isActive: boolean,
+    anchor: { x: number; y: number },
+    triggerEl?: HTMLElement | null
+  ) => {
+    onInspect(idLower);
+    setContextMenu({ idLower, isActive, anchor, triggerEl });
+  };
+
+  const selectionActions = (selected: Set<string>) => (
+    <BulkModActions selected={selected} catalog={catalogById} modMeta={modMeta}
+      onOpen={setBulkDeleteState} onOpenBulkOps={setBulkOpsIds} />
+  );
+  const cancelGroup = () => {
+    setCreatingGroup(false);
+    setNewGroupName('');
+  };
+  const allCollapsed = activeGroups.every(group => group.collapsed);
   const transitiveCount = diagnostics?.transitiveInactiveDeps.length ?? 0;
 
   return (
-    <main className="flex-1 min-h-0 p-2.5 grid grid-cols-1 lg:grid-cols-[1fr_auto_1.15fr_390px] gap-2.5 overflow-hidden">
+    <main className="mod-workspace">
       <DndContext
         sensors={sensors}
         collisionDetection={detectModDrop}
-        onDragStart={({ active }) => setDragId(String(active.id))}
+        onDragStart={({ active }) => {
+          setDragId(String(active.id));
+          setDragOrigin(active.data.current?.inactive ? 'inactive' : 'active');
+        }}
         onDragOver={({ over }) => setDisabling(over?.id === INACTIVE_VIEWPORT)}
         onDragEnd={handleDrop}
         onDragCancel={resetDrag}
       >
         <ModListPane
           title="Inactive"
-          subtitle={disabling ? "Drop here to disable" : "Drag to Active or double-click to activate"}
+          subtitle="Drag to Active or double-click to activate"
           ids={inactiveIds}
           catalogById={catalogById}
           diagnostics={diagnostics}
@@ -153,18 +305,30 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
           inspectedId={inspectedId}
           emptyMessage="No inactive mods match the current filters."
           onSelect={onSelectInactive}
-          onDoubleClick={(id) => onEnableMods([id])}
-          headerActions={
-            <BulkModActions selected={selectedInactive} catalog={catalogById} onOpen={setBulkDeleteState} />
+          onDoubleClick={(id) => requestEnable([id])}
+          onToggleFavorite={onToggleFavorite}
+          onRowContextMenu={(idLower, anchor, triggerEl) =>
+            openContextMenu(idLower, false, anchor, triggerEl)
           }
+          headerActions={
+            <select className="tool-button outlined max-w-36" aria-label="Sort inactive mods"
+              title="Sort inactive mods" value={inactiveSort}
+              onChange={event => onInactiveSortChange(event.target.value as InactiveSortMode)}>
+              <option value="name">Name (A–Z)</option>
+              <option value="mtime">Recently updated</option>
+              <option value="size">Size on disk</option>
+              <option value="source">Source</option>
+            </select>
+          }
+          selectionActions={selectionActions(selectedInactive)}
         />
 
-        <div className="flex lg:flex-col items-center justify-center gap-1.5 py-1">
+        <div className="mod-rail flex items-center justify-center gap-1.5 py-1">
           <RailBtn
             icon={<ArrowRight className="w-4 h-4" />}
             label={`Activate (${selectedInactive.size})`}
             disabled={selectedInactive.size === 0}
-            onClick={() => onEnableMods([...selectedInactive])}
+            onClick={() => requestEnable([...selectedInactive])}
           />
           <RailBtn
             icon={<ArrowLeft className="w-4 h-4" />}
@@ -202,7 +366,7 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
         </div>
 
         <ModListPane
-          title="Active Load Order"
+          title="Active load order"
           subtitle="Drag to reorder or move to Inactive to disable"
           ids={filteredActiveIds}
           totalActiveIds={activeIds}
@@ -215,46 +379,64 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
           emptyMessage="No active mods match the current filters."
           onSelect={onSelectActive}
           onDoubleClick={(id) => requestDisable([id])}
-          headerActions={
-            <div className="flex items-center gap-1">
-              <BulkModActions selected={selectedActive} catalog={catalogById} onOpen={setBulkDeleteState} />
-              {transitiveCount > 0 && (
-                <button
-                  onClick={() => onEnableMods(diagnostics!.transitiveInactiveDeps)}
-                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer btn-transition"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                  title="Enable all inactive dependencies recursively"
-                >
-                  <Wand2 className="w-3 h-3" />
-                  +Deps ({transitiveCount})
-                </button>
-              )}
-              <button
-                onClick={onClearToOfficial}
-                className="p-1 rounded border cursor-pointer btn-transition hover:brightness-110"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
-                title="Clear to Core + DLCs only"
-              >
-                <Eraser className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={onRevert}
-                className="p-1 rounded border cursor-pointer btn-transition hover:brightness-110"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
-                title="Revert to saved ModsConfig.xml"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            </div>
+          onToggleFavorite={onToggleFavorite}
+          groups={activeGroups}
+          hasActiveFilter={hasActiveFilter}
+          onToggleGroupCollapsed={onToggleGroupCollapsed}
+          onRenameGroup={onRenameGroup}
+          onDeleteGroup={onDeleteGroup}
+          onRowContextMenu={(idLower, anchor, triggerEl) =>
+            openContextMenu(idLower, true, anchor, triggerEl)
           }
+          selectionActions={selectionActions(selectedActive)}
+          headerActions={
+            <>
+              <button className="tool-button" title="Undo (Ctrl+Z)" aria-label="Undo"
+                onClick={onUndo} disabled={!canUndo}><Undo2 size={15} /></button>
+              <button className="tool-button" title="Redo (Ctrl+Y)" aria-label="Redo"
+                onClick={onRedo} disabled={!canRedo}><Redo2 size={15} /></button>
+              <button className="tool-button outlined" onClick={onOpenSort} title="Preview automatic load order">
+                <ArrowUpDown size={14} /> Sort
+              </button>
+              <ActionMenu icon={Ellipsis} label="Load order actions" compact>
+                <Action icon={FolderGit2} onClick={onOpenRules}>Sorting rules</Action>
+                <Action icon={FolderPlus} onClick={() => setCreatingGroup(true)}>
+                  {selectedActive.size ? `Group selected (${selectedActive.size})` : 'New group'}
+                </Action>
+                {activeGroups.length > 0 && (
+                  <Action icon={allCollapsed ? ChevronsUpDown : ChevronsDownUp}
+                    onClick={() => onSetAllGroupsCollapsed(!allCollapsed)}>
+                    {allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+                  </Action>
+                )}
+                <hr />
+                <Action icon={RotateCcw} onClick={onRevert}>Revert to saved order</Action>
+                <Action icon={Eraser} danger onClick={onClearToOfficial}>Keep only Core & DLCs</Action>
+              </ActionMenu>
+            </>
+          }
+          extraControls={creatingGroup ? (
+            <form className="flex items-center gap-1" onSubmit={event => {
+              event.preventDefault();
+              const name = newGroupName.trim();
+              if (!name) return;
+              onCreateGroup(name, selectedActive.size ? [...selectedActive] : undefined);
+              cancelGroup();
+            }}>
+              <input autoFocus aria-label="Group name" placeholder="Group name"
+                className="min-w-0 flex-1 p-1.5 rounded text-xs border border-[var(--border-strong)] bg-[var(--bg-canvas)]"
+                value={newGroupName} onChange={event => setNewGroupName(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Escape') cancelGroup(); }} />
+              <button className="tool-button" disabled={!newGroupName.trim()} aria-label="Create group"><Check size={15} /></button>
+              <button type="button" className="tool-button" onClick={cancelGroup} aria-label="Cancel new group"><X size={15} /></button>
+            </form>
+          ) : transitiveCount > 0 && (
+            <button className="tool-button" style={{ color: 'var(--accent)' }}
+              onClick={() => onEnableMods(diagnostics!.transitiveInactiveDeps)}
+              title="Enable all inactive dependencies recursively">
+              <Wand2 size={14} /> Enable inactive dependencies ({transitiveCount})
+            </button>
+          )}
         />
 
         <DragOverlay dropAnimation={null}>
@@ -280,7 +462,7 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
         modMeta={modMeta}
         gameMajorMinor={gameMajorMinor}
         onInspect={onInspect}
-        onEnableMods={onEnableMods}
+        onEnableMods={(ids) => requestEnable(ids)}
         onDisableMods={requestDisable}
         onForceDisable={onDisableMods}
         onUpdateUserRules={onUpdateUserRules}
@@ -289,64 +471,41 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
         onToast={onToast}
       />
 
-      {disableGuard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div
-            className="w-full max-w-md rounded-lg border p-4 space-y-3 shadow-2xl"
-            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-          >
-            <h3 className="text-sm font-semibold">Active Mods Depend On Selection</h3>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              The following active mods require one or more mods you are disabling:
-            </p>
-            <div
-              className="max-h-36 overflow-y-auto rounded border p-2 text-xs space-y-1"
-              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
-              {disableGuard.dependents.map((id) => (
-                <div key={id} className="font-medium">
-                  {catalogById[id]?.name || id}{' '}
-                  <span style={{ color: 'var(--text-muted)' }}>({id})</span>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                onClick={() => setDisableGuard(null)}
-                className="px-3 py-1.5 rounded text-xs border cursor-pointer"
-                style={{ borderColor: 'var(--border-strong)' }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  onDisableMods(disableGuard.requested);
-                  setDisableGuard(null);
-                }}
-                className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer"
-                style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
-              >
-                Disable Anyway
-              </button>
-              <button
-                onClick={() => {
-                  onDisableMods([...disableGuard.requested, ...disableGuard.dependents]);
-                  setDisableGuard(null);
-                }}
-                className="px-3 py-1.5 rounded text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
-              >
-                Disable Both ({disableGuard.requested.length + disableGuard.dependents.length})
-              </button>
-            </div>
-          </div>
-        </div>
+      {depPreview?.mode === 'activate' && (
+        <DependencyPreviewModal
+          mode="activate"
+          catalogById={catalogById}
+          activationPlan={depPreview.plan}
+          onConfirmActivate={(acceptedReqIds) => {
+            onApplySmartActivation(
+              depPreview.plan.requestedIds,
+              acceptedReqIds,
+              depPreview.target
+            );
+            if (depPreview.inspectId) onInspect(depPreview.inspectId);
+          }}
+          onRefresh={onRefresh}
+          onToast={onToast}
+          onClose={() => setDepPreview(null)}
+        />
+      )}
+      {depPreview?.mode === 'deactivate' && (
+        <DependencyPreviewModal
+          mode="deactivate"
+          catalogById={catalogById}
+          deactivationPlan={depPreview.plan}
+          onConfirmDeactivate={(extraRemoveIds) => {
+            onApplySmartDeactivation(depPreview.plan.targetIds, extraRemoveIds);
+          }}
+          onClose={() => setDepPreview(null)}
+        />
       )}
       {bulkDeleteState && (
         <BulkDeleteModal
           mode={bulkDeleteState.mode}
           mods={bulkDeleteState.mods}
           skippedOfficialCount={bulkDeleteState.skippedOfficialCount}
+          skippedLockedCount={bulkDeleteState.skippedLockedCount}
           activeSet={activeSet}
           dependentsByMod={diagnostics?.dependentsByMod || {}}
           catalogById={catalogById}
@@ -354,6 +513,90 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
           onRefresh={onRefresh}
           onClose={() => setBulkDeleteState(null)}
           onToast={onToast}
+        />
+      )}
+      {bulkOpsIds && (
+        <BulkOperationsModal
+          selectedIds={bulkOpsIds}
+          catalogById={catalogById}
+          modMeta={modMeta}
+          allTags={allTags ?? []}
+          onBatchUpdateModMeta={onBatchUpdateModMeta}
+          onRefresh={onRefresh}
+          onClose={() => setBulkOpsIds(null)}
+          onToast={onToast}
+        />
+      )}
+      {contextMenu && (
+        <ModContextMenu
+          idLower={contextMenu.idLower}
+          mod={catalogById[contextMenu.idLower]}
+          isActive={contextMenu.isActive}
+          anchor={contextMenu.anchor}
+          triggerEl={contextMenu.triggerEl}
+          meta={modMeta[contextMenu.idLower]}
+          allTags={allTags}
+          onActivate={(id) => requestEnable([id])}
+          onDeactivate={(id) => requestDisable([id])}
+          onInspect={onInspect}
+          onUpdateModMeta={onUpdateModMeta}
+          onToggleFavorite={onToggleFavorite}
+          onToggleProtection={(id, key) => {
+            const cur = modMeta[id]?.protection?.[key];
+            onUpdateProtection(id, { [key]: !cur });
+          }}
+          groups={activeGroups}
+          onAssignToGroup={(groupId, modId) => onAssignModsToGroup(groupId, [modId])}
+          onRemoveFromGroup={(modId) => onRemoveModsFromGroups([modId])}
+          onOpenFolder={(mod) => {
+            void api
+              .openFolder('mod', mod.modKey)
+              .catch((err) => onToast('error', (err as Error).message));
+          }}
+          onOpenAbout={(mod) => {
+            void api
+              .openAbout(mod.modKey)
+              .catch((err) => onToast('error', (err as Error).message));
+          }}
+          onCopyPackageId={(packageId) => {
+            void navigator.clipboard
+              .writeText(packageId)
+              .then(() => onToast('success', 'Copied packageId'))
+              .catch((err) => onToast('error', (err as Error).message));
+          }}
+          onFreeze={(mod) => {
+            void api
+              .freezeMod(mod.modKey)
+              .then(async (res) => {
+                onToast('success', `Frozen local copy created at ${res.destPath}`);
+                await onRefresh();
+              })
+              .catch((err) => onToast('error', (err as Error).message));
+          }}
+          onRequestRemoval={(mode, mod) => setSingleRemoval({ mode, mod })}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
+      {singleRemoval && singleRemoval.mod.source !== 'official' && (
+        <ModRemovalConfirmModal
+          mod={singleRemoval.mod}
+          mode={singleRemoval.mode}
+          workshopWebUrl={
+            singleRemoval.mod.workshopId
+              ? makeSteamWebUrl(singleRemoval.mod.workshopId)
+              : singleRemoval.mod.url
+          }
+          dependents={activeDependents(
+            new Set([singleRemoval.mod.packageIdLower]),
+            activeSet,
+            diagnostics?.dependentsByMod
+          )}
+          catalogById={catalogById}
+          isActive={activeSet.has(singleRemoval.mod.packageIdLower)}
+          onDisableMods={onDisableMods}
+          onRefresh={onRefresh}
+          onToast={onToast}
+          onClose={() => setSingleRemoval(null)}
         />
       )}
     </main>
