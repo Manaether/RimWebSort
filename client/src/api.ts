@@ -1,9 +1,11 @@
 import type {
+  LaunchCheck,
   AppSettings,
   TextureOverview,
   TextureAction,
   TextureProgress,
   FolderKind,
+  FrozenRevision,
   BisectOutcome,
   BackupEntry,
   BisectSession,
@@ -35,7 +37,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
@@ -68,7 +70,9 @@ export const api = {
   cancelTextures: () => request<TextureProgress | null>('/api/textures/cancel', { method: 'POST' }),
 
   bootstrap: () => request<BootstrapResponse>('/api/bootstrap'),
-  refresh: () => request<RefreshResponse>('/api/refresh', { method: 'POST' }),
+  refresh: (fromWatcher = false) =>
+    request<RefreshResponse>(fromWatcher ? '/api/refresh?auto=1' : '/api/refresh', { method: 'POST' }),
+  libraryEvents: () => new EventSource('/api/library/events'),
   previewUrl: (modKey: string) => `/api/preview/${encodeURIComponent(modKey)}`,
 
   diagnostics: (activeIds: string[]) =>
@@ -85,10 +89,12 @@ export const api = {
       ),
     }),
 
-  saveModsConfig: (activeMods: string[], knownExpansions?: string[]) =>
+  saveModsConfig: (activeMods: string[], knownExpansions?: string[], check?: LaunchCheck) =>
     request<{ ok: boolean; modsConfig: ModsConfigData; backupFilename: string | null }>(
       '/api/mods-config/save',
-      { method: 'POST', body: JSON.stringify({ activeMods, knownExpansions }) }
+      { method: 'POST', body: JSON.stringify({ activeMods, knownExpansions,
+        launchReview: check && { draftToken: check.draftToken, savedIds: check.savedIds },
+      }) }
     ),
 
   listBackups: () => request<BackupEntry[]>('/api/backups'),
@@ -169,10 +175,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ modKey }),
     }),
-  freezeMod: (modKey: string) =>
+  frozenHistory: () => request<FrozenRevision[]>('/api/actions/frozen-history'),
+  freezeMod: (modKey: string, batchId?: string) =>
     request<{ ok: boolean; destPath: string }>('/api/actions/freeze-mod', {
       method: 'POST',
-      body: JSON.stringify({ modKey }),
+      body: JSON.stringify({ modKey, batchId }),
     }),
   deleteMod: (payload: DeleteModRequest) =>
     request<{ ok: boolean; deletedPath: string }>('/api/actions/delete-mod', {
@@ -184,7 +191,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  launchGame: () => request<{ ok: boolean; mode: string }>('/api/actions/launch-game', { method: 'POST' }),
+  launchGame: (token: string) => request<{ ok: boolean; mode: string }>('/api/actions/launch-game', {
+    method: 'POST', body: JSON.stringify({ token }),
+  }),
 
   getModUpdates: () => request<ModUpdateReport>('/api/updates'),
   getPlayerLog: () => request<ParsedLogResult>('/api/logs/player'),

@@ -46,6 +46,16 @@ export interface ModRecord {
   duplicatePaths?: string[];
 }
 
+export interface FrozenRevision {
+  workshopId: string;
+  name: string;
+  packageId: string;
+  frozenAt: string;
+  sizeBytes: number;
+  current: boolean;
+  path: string;
+}
+
 export interface BrokenModFolder {
   folderName: string;
   path: string;
@@ -245,6 +255,8 @@ export interface ModGroup {
 export type ModGroupsByProfile = Record<string, ModGroup[]>;
 
 export interface AppSettings {
+  autoUpdateApp?: boolean;
+  autoRefreshLibrary?: boolean;
   rimWorldPath: string;
   workshopPath: string;
   localModsPath: string;
@@ -320,6 +332,8 @@ export interface RefreshResponse {
 }
 
 export interface BootstrapResponse extends RefreshResponse {
+  activeProfileId: string;
+  gitCheckout: boolean;
   userRules: UserRulesFile;
   modMeta: Record<string, ModUserMeta>;
   modLists: ModListEntry[];

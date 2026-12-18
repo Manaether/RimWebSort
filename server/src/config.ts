@@ -88,6 +88,8 @@ export function detectDefaultSettings(): AppSettings {
   const rimSortDataPath = existingOrFallback(rimSortCandidates, rimSortCandidates[0]);
 
   return {
+    autoUpdateApp: false,
+    autoRefreshLibrary: false,
     rimWorldPath,
     workshopPath,
     localModsPath,

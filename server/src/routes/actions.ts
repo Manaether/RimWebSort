@@ -9,7 +9,11 @@ import { FOLDER_KINDS, STEAM_APP_ID } from '#shared';
 import { resolveAboutXmlPath } from '../parsers/aboutParser.js';
 import type { AppSettings } from '../types.js';
 import { isWithinRoot, openPathWithShell } from '../services/paths.js';
+import {
+  checkFrozenCopies, compareFrozenCopy, FreezeConflict, freezeWorkshopMod, listFrozenRevisions, switchFrozenCopy,
+} from '../services/frozenMods.js';
 import { recordLaunchSnapshot } from '../engine/updateTracker.js';
+import { inspectLaunch } from '../services/launchCheck.js';
 
 export function registerActionsRoutes(router: Router, { store, getState, invalidateCache }: RouteContext) {
   const getAllowedModRoots = (settings: AppSettings): string[] => [
@@ -77,31 +81,134 @@ export function registerActionsRoutes(router: Router, { store, getState, invalid
     res.json({ ok: true });
   });
 
-  router.post('/actions/freeze-mod', (req: Request, res: Response) => {
-    const data = parseBody(modKeySchema, req.body, res);
+  function freezeError(res: Response, error: unknown) {
+    if (error instanceof FreezeConflict) {
+      res.status(409).json({ error: error.message });
+    } else {
+      res.status(500).json({ error: 'Could not access frozen copies. Check folder permissions and available space.' });
+    }
+  }
+
+  router.get('/actions/frozen-history', (_req: Request, res: Response) => {
+    try {
+      res.json(listFrozenRevisions(store.getSettings()));
+    } catch (error) {
+      freezeError(res, error);
+    }
+  });
+
+  const selectionSchema = z.object({
+    workshopId: z.string().regex(/^\d+$/),
+    frozenAt: z.string().datetime(),
+  });
+  const switchSchema = selectionSchema.extend({
+    target: z.enum(['workshop', 'frozen']),
+    expectedCurrent: z.string().datetime().nullable(),
+  });
+
+  const orderSchema = z.object({ activeIds: z.array(z.string()) });
+  router.post('/actions/launch-check', (req: Request, res: Response) => {
+    const data = parseBody(orderSchema, req.body, res);
+    if (!data) return;
+    try {
+      res.json(inspectLaunch(store.getSettings(), data.activeIds));
+    } catch (error) {
+      freezeError(res, error);
+    }
+  });
+
+  router.post('/actions/frozen-check', (req: Request, res: Response) => {
+    const data = parseBody(orderSchema, req.body, res);
+    if (!data) return;
+    try {
+      res.json(checkFrozenCopies(store.getSettings(), data.activeIds));
+    } catch (error) {
+      freezeError(res, error);
+    }
+  });
+
+  router.post('/actions/frozen-compare', async (req: Request, res: Response) => {
+    const data = parseBody(selectionSchema, req.body, res);
+    if (!data) return;
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    try {
+      res.json(await compareFrozenCopy(store.getSettings(), data, controller.signal));
+    } catch (error) {
+      if (!controller.signal.aborted) freezeError(res, error);
+    }
+  });
+
+  router.post('/actions/frozen-switch', (req: Request, res: Response) => {
+    const data = parseBody(switchSchema, req.body, res);
+    if (!data) return;
+    try {
+      switchFrozenCopy(store.getSettings(), data);
+      invalidateCache();
+      res.json({ ok: true });
+    } catch (error) {
+      freezeError(res, error);
+    }
+  });
+
+  // Keep the source catalog for one sequential queue. Other API readers must
+  // still see new local copies immediately after each successful freeze.
+  const freezeSchema = modKeySchema.extend({ batchId: z.string().uuid().optional() });
+  let batch: {
+    id: string;
+    settings: AppSettings;
+    state: ReturnType<typeof getState>;
+    copied: Set<string>;
+    expires: NodeJS.Timeout;
+  } | undefined;
+
+  router.post('/actions/freeze-mod', async (req: Request, res: Response) => {
+    const data = parseBody(freezeSchema, req.body, res);
     if (!data) return;
     const settings = store.getSettings();
-    const state = getState();
+    if (data.batchId && (batch?.id !== data.batchId ||
+        batch.settings.localModsPath !== settings.localModsPath ||
+        batch.settings.workshopPath !== settings.workshopPath)) {
+      clearTimeout(batch?.expires);
+      batch = {
+        id: data.batchId, settings, state: getState(), copied: new Set(),
+        expires: setTimeout(() => { batch = undefined; }, 60_000).unref(),
+      };
+    }
+    const queue = data.batchId ? batch : undefined;
+    queue?.expires.refresh();
+    const state = queue?.state ?? getState();
     const mod = state.modsByKey[data.modKey];
     if (!mod || mod.source !== 'workshop') {
       res.status(400).json({ error: 'Only workshop mods can be frozen to local Mods/' });
       return;
     }
-    const safeName = mod.name.replace(/[^a-zA-Z0-9._ -]/g, '_').trim() || mod.folderName;
-    const destName = `${safeName} [Frozen-${mod.folderName}]`;
-    const destPath = path.join(settings.localModsPath, destName);
-    if (!isWithinRoot(destPath, settings.localModsPath)) {
-      res.status(403).json({ error: 'Invalid destination path' });
-      return;
+    try {
+      if (queue?.copied.has(mod.packageIdLower)) {
+        throw new FreezeConflict('This package was already frozen in the current selection.');
+      }
+      const destPath = await freezeWorkshopMod(settings, mod, state.mods);
+      queue?.copied.add(mod.packageIdLower);
+      invalidateCache();
+      res.json({ ok: true, destPath });
+    } catch (error) {
+      freezeError(res, error);
     }
-    fs.mkdirSync(settings.localModsPath, { recursive: true });
-    fs.cpSync(mod.path, destPath, { recursive: true, force: true });
-    invalidateCache();
-    res.json({ ok: true, destPath });
   });
 
-  router.post('/actions/launch-game', (_req: Request, res: Response) => {
+  router.post('/actions/launch-game', (req: Request, res: Response) => {
+    const data = parseBody(z.object({ token: z.string().min(1) }), req.body, res);
+    if (!data) return;
     const settings = store.getSettings();
+    try {
+      if (inspectLaunch(settings, []).savedToken !== data.token) {
+        res.status(409).json({ error: 'Installed copies or the saved order changed. Close this check and run again.' });
+        return;
+      }
+    } catch (error) {
+      freezeError(res, error);
+      return;
+    }
     const args = settings.launchArgs
       .split(/\s+/)
       .map((s) => s.trim())

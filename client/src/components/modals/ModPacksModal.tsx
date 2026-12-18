@@ -4,6 +4,8 @@ import {
   Boxes,
   Check,
   CheckSquare,
+  Download,
+  Upload,
   ExternalLink,
   Lock,
   Pencil,
@@ -16,7 +18,9 @@ import {
   X,
 } from 'lucide-react';
 import { OFFICIAL_SET } from '#shared';
-import type { ModPack, ModRecord, ModUserMeta } from '../../types';
+import type { ModGroup, ModPack, ModRecord, ModUserMeta } from '../../types';
+import { savePackProfile } from '../../services/portablePacks';
+import { PortablePackModal } from './PortablePackModal';
 import { BULK_COLOR_SWATCHES } from '../../utils/bulkOperations';
 import {
   buildEnableModPackIds,
@@ -32,6 +36,8 @@ import { ModalShell } from './ModalShell';
 
 interface ModPacksModalProps {
   packs: ModPack[];
+  groups: ModGroup[];
+  gameVersion: string;
   activeIds: string[];
   selectedIds: string[];
   catalogById: Record<string, ModRecord>;
@@ -44,12 +50,16 @@ interface ModPacksModalProps {
 
 type ModalView =
   | { kind: 'list' }
+  | { kind: 'import' }
+  | { kind: 'export'; pack?: ModPack }
   | { kind: 'edit'; editingPackId: string | null }
   | { kind: 'enable'; packId: string }
   | { kind: 'remove'; packId: string };
 
 export const ModPacksModal: React.FC<ModPacksModalProps> = ({
   packs,
+  groups,
+  gameVersion,
   activeIds,
   selectedIds,
   catalogById,
@@ -249,6 +259,24 @@ export const ModPacksModal: React.FC<ModPacksModalProps> = ({
     setView({ kind: 'list' });
   };
 
+  if (view.kind === 'import' || view.kind === 'export') {
+    return (
+      <PortablePackModal
+        mode={view.kind}
+        pack={view.kind === 'export' ? view.pack : undefined}
+        activeIds={activeIds}
+        catalogById={catalogById}
+        gameVersion={gameVersion}
+        onSavePack={pack => onSavePacks(createModPack(packs, {
+          name: pack.name, description: pack.description, modIds: pack.mods.map(mod => mod.packageId),
+        }))}
+        onSaveProfile={(pack, files) => savePackProfile(pack, files, groups)}
+        onToast={onToast}
+        onClose={() => setView({ kind: 'list' })}
+      />
+    );
+  }
+
   return (
     <ModalShell
       title="Reusable Mod Packs"
@@ -328,9 +356,17 @@ export const ModPacksModal: React.FC<ModPacksModalProps> = ({
       {view.kind === 'list' && (
         <div className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span style={{ color: 'var(--text-secondary)' }}>
-              {packs.length} saved pack(s) · Enabling or removing a pack applies as one undoable edit.
+            <span className="mr-auto text-[var(--text-secondary)]">
+              {packs.length} saved · Enable or remove in one undoable edit.
             </span>
+            <button type="button" className="tool-button outlined" disabled={saving}
+              onClick={() => setView({ kind: 'import' })}>
+              <Upload size={14} /> Import pack
+            </button>
+            <button type="button" className="tool-button outlined" disabled={saving || !activeIds.length}
+              onClick={() => setView({ kind: 'export' })}>
+              <Download size={14} /> Export draft
+            </button>
             <button
               type="button"
               onClick={openCreateEditor}
@@ -412,6 +448,11 @@ export const ModPacksModal: React.FC<ModPacksModalProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button type="button" className="tool-button" title="Export pack"
+                        aria-label={'Export ' + pack.name} disabled={saving || !members.length}
+                        onClick={() => setView({ kind: 'export', pack })}>
+                        <Download size={14} /> Export
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEnablePreview(pack)}

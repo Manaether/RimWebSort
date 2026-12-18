@@ -33,6 +33,7 @@ import type {
 } from '../types';
 
 export interface InspectorPaneProps {
+  onFreeze: (mod: ModRecord) => void;
   inspectedId: string;
   catalogById: Record<string, ModRecord>;
   activeSet: Set<string>;
@@ -53,6 +54,7 @@ export interface InspectorPaneProps {
 type InspectorTab = 'overview' | 'deps' | 'rules' | 'contents';
 
 export const InspectorPane: React.FC<InspectorPaneProps> = ({
+  onFreeze,
   inspectedId,
   catalogById,
   activeSet,
@@ -111,16 +113,6 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
     await navigator.clipboard.writeText(mod.packageId);
     setCopiedId(true);
     setTimeout(() => setCopiedId(false), 1500);
-  };
-
-  const handleFreeze = async () => {
-    try {
-      const res = await api.freezeMod(mod.modKey);
-      onToast('success', `Frozen local copy created at ${res.destPath}`);
-      await onRefresh();
-    } catch (err) {
-      onToast('error', (err as Error).message);
-    }
   };
 
   const workshopWebUrl = mod.workshopId ? makeSteamWebUrl(mod.workshopId) : mod.url;
@@ -234,7 +226,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
           {mod.source !== 'official' && (
             <ActionMenu icon={Ellipsis} label="More mod actions" compact>
               {mod.source === 'workshop' && <>
-                <Action icon={Snowflake} onClick={handleFreeze}
+                <Action icon={Snowflake} onClick={() => onFreeze(mod)}
                   title="Create a local copy protected from Workshop updates">Freeze local copy</Action>
                 <hr />
                 <Action icon={CloudOff} disabled={protection.lockDelete}

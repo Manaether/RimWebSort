@@ -43,11 +43,13 @@ describe('metadata persistence', () => {
     write({ a: { tags: [], notes: 'ab' } });
     const latest = { a: { tags: [], notes: 'abc' }, b: { tags: ['tag'] } };
     write(latest);
+    const finished = write.idle();
     expect(save).toHaveBeenCalledTimes(1);
     finish();
     await pending;
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenLastCalledWith(latest);
+    await finished;
   });
 
   it('reports a failure and continues with subsequent changes', async () => {
@@ -57,8 +59,10 @@ describe('metadata persistence', () => {
     write({});
     await Promise.resolve();
     expect(report).toHaveBeenCalledWith('offline');
+    await expect(write.idle()).rejects.toThrow('offline');
     write({ b: { tags: ['tag'] } });
     expect(saved).toHaveBeenCalledTimes(2);
+    await write.idle();
   });
 });
 

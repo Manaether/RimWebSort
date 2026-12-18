@@ -54,6 +54,7 @@ import { DependencyPreviewModal } from './modals/DependencyPreviewModal';
 import { ModRemovalConfirmModal } from './modals/ModRemovalConfirmModal';
 
 interface DualModWorkspaceProps {
+  onFreeze: (mod: ModRecord) => void;
   inactiveSort: InactiveSortMode;
   onInactiveSortChange: (mode: InactiveSortMode) => void;
   canUndo: boolean;
@@ -109,6 +110,7 @@ interface DualModWorkspaceProps {
 }
 
 export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
+  onFreeze,
   inactiveSort,
   onInactiveSortChange,
   canUndo,
@@ -454,6 +456,7 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
       </DndContext>
 
       <InspectorPane
+        onFreeze={onFreeze}
         inspectedId={inspectedId}
         catalogById={catalogById}
         activeSet={activeSet}
@@ -564,15 +567,7 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
               .then(() => onToast('success', 'Copied packageId'))
               .catch((err) => onToast('error', (err as Error).message));
           }}
-          onFreeze={(mod) => {
-            void api
-              .freezeMod(mod.modKey)
-              .then(async (res) => {
-                onToast('success', `Frozen local copy created at ${res.destPath}`);
-                await onRefresh();
-              })
-              .catch((err) => onToast('error', (err as Error).message));
-          }}
+          onFreeze={onFreeze}
           onRequestRemoval={(mode, mod) => setSingleRemoval({ mode, mod })}
           onClose={() => setContextMenu(null)}
         />

@@ -196,37 +196,39 @@ export function parseAboutXmlContent(
   };
 }
 
-function findFileCaseInsensitive(dirPath: string, targetLower: string): string | null {
-  try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.isFile() && entry.name.toLowerCase() === targetLower) {
-        return path.join(dirPath, entry.name);
+// The metadata lookup, footprint and inventory overlap. Read each directory
+// once per visit, and never reuse a partial inventory after an I/O failure.
+function createFolderReader() {
+  const listings = new Map<string, fs.Dirent[]>();
+  const reader = {
+    complete: true,
+    entries(folder: string): fs.Dirent[] {
+      const cached = listings.get(folder);
+      if (cached) return cached;
+      try {
+        const entries = fs.readdirSync(folder, { withFileTypes: true });
+        listings.set(folder, entries);
+        return entries;
+      } catch {
+        reader.complete = false;
+        return [];
       }
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function findDirCaseInsensitive(dirPath: string, targetLower: string): string | null {
-  try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.isDirectory() && entry.name.toLowerCase() === targetLower) {
-        return path.join(dirPath, entry.name);
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+    },
+    aboutFile(modPath: string, name: string): string | null {
+      const about = reader.entries(modPath).find(e => e.isDirectory() && e.name.toLowerCase() === 'about');
+      if (!about) return null;
+      const dir = path.join(modPath, about.name);
+      const file = reader.entries(dir).find(e => e.isFile() && e.name.toLowerCase() === name);
+      return file ? path.join(dir, file.name) : null;
+    },
+  };
+  return reader;
 }
 
 function computeDirStatsAndFootprint(
   modPath: string,
-  gameMajorMinor: string
+  gameMajorMinor: string,
+  reader: ReturnType<typeof createFolderReader>
 ): {
   sizeBytes: number;
   mtimeMs: number;
@@ -245,19 +247,11 @@ function computeDirStatsAndFootprint(
     const rootStat = fs.statSync(modPath);
     mtimeMs = rootStat.mtimeMs;
   } catch {
-    // ignore
+    reader.complete = false;
   }
 
-  const rootEntries = (() => {
-    try {
-      return fs.readdirSync(modPath, { withFileTypes: true });
-    } catch {
-      return [];
-    }
-  })();
-
   const scanRoots: string[] = [modPath];
-  for (const entry of rootEntries) {
+  for (const entry of reader.entries(modPath)) {
     if (!entry.isDirectory()) continue;
     if (/^(?:v?\d+\.\d+|common)$/i.test(entry.name)) {
       const cleanVer = entry.name.replace(/^v/i, '');
@@ -269,29 +263,17 @@ function computeDirStatsAndFootprint(
   }
 
   for (const root of scanRoots) {
-    const entries = (() => {
-      try {
-        return fs.readdirSync(root, { withFileTypes: true });
-      } catch {
-        return [];
-      }
-    })();
-    for (const entry of entries) {
+    for (const entry of reader.entries(root)) {
       if (!entry.isDirectory()) continue;
       const lower = entry.name.toLowerCase();
       if (lower === 'patches') hasPatches = true;
       if (lower === 'defs') hasDefs = true;
       if (lower === 'languages') hasLanguages = true;
       if (lower === 'assemblies') {
-        try {
-          const files = fs.readdirSync(path.join(root, entry.name));
-          for (const f of files) {
-            if (f.toLowerCase().endsWith('.dll') && !assemblyNames.includes(f)) {
-              assemblyNames.push(f);
-            }
+        for (const file of reader.entries(path.join(root, entry.name))) {
+          if (file.name.toLowerCase().endsWith('.dll') && !assemblyNames.includes(file.name)) {
+            assemblyNames.push(file.name);
           }
-        } catch {
-          // ignore
         }
       }
     }
@@ -301,13 +283,7 @@ function computeDirStatsAndFootprint(
   const stack: string[] = [modPath];
   while (stack.length > 0 && visited < 2500) {
     const current = stack.pop()!;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(current, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
+    for (const entry of reader.entries(current)) {
       visited++;
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
@@ -318,7 +294,7 @@ function computeDirStatsAndFootprint(
           sizeBytes += st.size;
           if (st.mtimeMs > mtimeMs) mtimeMs = st.mtimeMs;
         } catch {
-          // ignore
+          reader.complete = false;
         }
       }
     }
@@ -340,21 +316,39 @@ function computeDirStatsAndFootprint(
 }
 
 export function resolvePreviewPath(modPath: string): string | null {
-  const aboutDir = findDirCaseInsensitive(modPath, 'about');
-  if (!aboutDir) return null;
-  return findFileCaseInsensitive(aboutDir, 'preview.png');
+  return createFolderReader().aboutFile(modPath, 'preview.png');
 }
 
-export function resolveAboutXmlPath(modPath: string): string | null {
-  const aboutDir = findDirCaseInsensitive(modPath, 'about');
-  if (!aboutDir) return null;
-  return findFileCaseInsensitive(aboutDir, 'about.xml');
+export function resolveAboutXmlPath(modPath: string, strict = false): string | null {
+  const reader = createFolderReader();
+  const about = reader.aboutFile(modPath, 'about.xml');
+  // Live copy checks must distinguish a missing file from an incomplete search.
+  if (strict && !reader.complete) throw new Error('Cannot read mod metadata directory.');
+  return about;
+}
+
+interface FolderSnapshot {
+  xml: string;
+  parsed: NonNullable<ReturnType<typeof parseAboutXmlContent>>;
+  record: ModRecord;
+}
+
+interface ScanPass {
+  previous: Map<string, FolderSnapshot>;
+  next: Map<string, FolderSnapshot>;
+  changedFolders?: Set<string>;
+}
+
+function watchKey(folder: string): string {
+  const resolved = path.resolve(folder);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 export function scanModsDirectory(
   baseDir: string,
   source: ModSource,
-  gameMajorMinor: string
+  gameMajorMinor: string,
+  pass?: ScanPass
 ): { mods: ModRecord[]; broken: BrokenModFolder[] } {
   const mods: ModRecord[] = [];
   const broken: BrokenModFolder[] = [];
@@ -372,8 +366,17 @@ export function scanModsDirectory(
     if (entry.name.startsWith('.')) continue;
 
     const folderPath = path.join(baseDir, entry.name);
-    const aboutDir = findDirCaseInsensitive(folderPath, 'about');
-    const aboutXmlPath = aboutDir ? findFileCaseInsensitive(aboutDir, 'about.xml') : null;
+    const key = `${gameMajorMinor}:${source}:${folderPath}`;
+    const previous = pass?.previous.get(key);
+    if (previous && pass?.changedFolders && !pass.changedFolders.has(watchKey(folderPath))) {
+      pass.next.set(key, previous);
+      // Duplicate paths belong to this particular catalog, never the saved mod.
+      mods.push({ ...previous.record });
+      continue;
+    }
+
+    const reader = createFolderReader();
+    const aboutXmlPath = reader.aboutFile(folderPath, 'about.xml');
 
     if (!aboutXmlPath) {
       if (source !== 'official' || OFFICIAL_DLC_NAMES[entry.name.toLowerCase()]) {
@@ -400,7 +403,7 @@ export function scanModsDirectory(
       continue;
     }
 
-    const parsed = parseAboutXmlContent(xmlRaw, {
+    const parsed = previous?.xml === xmlRaw ? previous.parsed : parseAboutXmlContent(xmlRaw, {
       folderPath,
       folderName: entry.name,
       source,
@@ -416,48 +419,66 @@ export function scanModsDirectory(
       continue;
     }
 
-    if (!parsed.workshopId && aboutDir) {
-      const pubFile = findFileCaseInsensitive(aboutDir, 'publishedfileid.txt');
+    let workshopId = parsed.workshopId;
+    if (!workshopId) {
+      const pubFile = reader.aboutFile(folderPath, 'publishedfileid.txt');
       if (pubFile) {
         try {
           const id = fs.readFileSync(pubFile, 'utf8').trim();
-          if (/^\d+$/.test(id)) parsed.workshopId = id;
+          if (/^\d+$/.test(id)) workshopId = id;
         } catch {
-          // ignore
+          reader.complete = false;
         }
       }
     }
 
-    const hasPreview = Boolean(aboutDir && findFileCaseInsensitive(aboutDir, 'preview.png'));
-    const stats = computeDirStatsAndFootprint(folderPath, gameMajorMinor);
-
-    mods.push({
+    const record = {
       ...parsed,
-      hasPreview,
-      sizeBytes: stats.sizeBytes,
-      mtimeMs: stats.mtimeMs,
-      versionFolders: stats.versionFolders,
-      contentFootprint: stats.contentFootprint,
-    });
+      workshopId,
+      hasPreview: Boolean(reader.aboutFile(folderPath, 'preview.png')),
+      ...computeDirStatsAndFootprint(folderPath, gameMajorMinor, reader),
+    };
+    if (reader.complete) pass?.next.set(key, { xml: xmlRaw, parsed, record });
+    mods.push({ ...record });
   }
 
   return { mods, broken };
 }
 
-export function scanAllMods(params: {
+interface ScanParams {
   rimWorldPath: string;
   localModsPath: string;
   workshopPath: string;
   gameMajorMinor: string;
-}): {
+}
+
+// Per catalog and in memory only, so a parser reload always starts cold.
+export function createModScanner() {
+  let folders = new Map<string, FolderSnapshot>();
+  let version: string | undefined;
+  return (params: ScanParams, gameVersion: string, changedFolders?: Set<string>) => {
+    const next = new Map<string, FolderSnapshot>();
+    const scanned = scanAllMods(params, {
+      previous: version === gameVersion ? folders : new Map(),
+      next,
+      changedFolders: changedFolders && new Set([...changedFolders].map(watchKey)),
+    });
+    // Enumerating all three roots even on watcher refresh drops vanished mods.
+    folders = next;
+    version = gameVersion;
+    return scanned;
+  };
+}
+
+export function scanAllMods(params: ScanParams, pass?: ScanPass): {
   mods: ModRecord[];
   catalogById: Record<string, ModRecord>;
   brokenFolders: BrokenModFolder[];
 } {
   const dataPath = path.join(params.rimWorldPath, 'Data');
-  const official = scanModsDirectory(dataPath, 'official', params.gameMajorMinor);
-  const local = scanModsDirectory(params.localModsPath, 'local', params.gameMajorMinor);
-  const workshop = scanModsDirectory(params.workshopPath, 'workshop', params.gameMajorMinor);
+  const official = scanModsDirectory(dataPath, 'official', params.gameMajorMinor, pass);
+  const local = scanModsDirectory(params.localModsPath, 'local', params.gameMajorMinor, pass);
+  const workshop = scanModsDirectory(params.workshopPath, 'workshop', params.gameMajorMinor, pass);
 
   const all = [...official.mods, ...local.mods, ...workshop.mods];
   const brokenFolders = [...official.broken, ...local.broken, ...workshop.broken];

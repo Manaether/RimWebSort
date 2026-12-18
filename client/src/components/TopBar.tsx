@@ -1,7 +1,7 @@
 import {
   AlertTriangle, Binary, Bookmark, Boxes, FileText, HardDrive, History, Images,
   Library, ListChecks, Moon, Package, Play, Save, Settings, ShieldAlert,
-  Sparkles, Stethoscope, Sun, Tags, Users,
+  Snowflake, Sparkles, Stethoscope, Sun, Tags, Users, Archive, UserRound,
 } from 'lucide-react';
 import type { BisectSession, DiagnosticsResult } from '../types';
 import { Action, ActionMenu } from './ActionMenu';
@@ -18,6 +18,8 @@ interface TopBarProps {
   onLaunchGame: () => void;
   onOpenIssues: (filterCategory?: string) => void;
   onOpenModLists: () => void;
+  onOpenProfiles: () => void;
+  onOpenSnapshots: () => void;
   onOpenPacks: () => void;
   onOpenSaves: () => void;
   onOpenUpdates: () => void;
@@ -25,6 +27,7 @@ interface TopBarProps {
   onOpenLogs: () => void;
   onOpenMultiplayer: () => void;
   onOpenTextures: () => void;
+  onOpenFrozen: () => void;
   onOpenBisect: () => void;
   onOpenSettings: () => void;
   onToggleTheme: () => void;
@@ -52,10 +55,13 @@ export function TopBar(props: TopBarProps) {
       <nav aria-label="Mod management" className="flex flex-wrap items-center gap-1 max-[960px]:order-last max-[960px]:w-full min-[960px]:border-l min-[960px]:pl-3 border-[var(--border-subtle)]">
         <ActionMenu icon={Library} label="Library">
           <Action icon={History} onClick={props.onOpenUpdates}>Mod updates</Action>
+          <Action icon={Snowflake} onClick={props.onOpenFrozen}>Frozen copies</Action>
           <Action icon={Tags} onClick={props.onOpenCategorize}>Auto-tag mods</Action>
           <Action icon={Images} onClick={props.onOpenTextures}>Optimize textures</Action>
         </ActionMenu>
         <ActionMenu icon={Bookmark} label="Lists & saves">
+          <Action icon={UserRound} onClick={props.onOpenProfiles}>Playthrough profiles</Action>
+          <Action icon={Archive} onClick={props.onOpenSnapshots}>Snapshots & rollback</Action>
           <Action icon={Bookmark} onClick={props.onOpenModLists}>Mod lists</Action>
           <Action icon={Package} onClick={props.onOpenPacks}>Mod packs</Action>
           <Action icon={HardDrive} onClick={props.onOpenSaves}>Game saves</Action>

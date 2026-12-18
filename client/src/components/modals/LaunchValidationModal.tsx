@@ -3,8 +3,13 @@ import { AlertTriangle, Binary, Play, Save, ShieldAlert } from 'lucide-react';
 import type { DiagnosticIssue, ModRecord } from '../../types';
 import type { LaunchActionResult, LaunchValidationReport } from '../../utils/launchValidation';
 import { ModalShell } from './ModalShell';
+import type { LaunchCopyIssue } from '#shared';
+import { InstalledCopies } from './FrozenModsModal';
 
 interface LaunchValidationModalProps {
+  copyIssues: LaunchCopyIssue[];
+  copyError?: string;
+  onReviewCopies: () => void;
   report: LaunchValidationReport;
   catalogById: Record<string, ModRecord>;
   onSaveAndLaunch: () => Promise<LaunchActionResult>;
@@ -14,6 +19,7 @@ interface LaunchValidationModalProps {
 }
 
 export const LaunchValidationModal: React.FC<LaunchValidationModalProps> = ({
+  copyIssues, copyError, onReviewCopies,
   report,
   catalogById,
   onSaveAndLaunch,
@@ -25,8 +31,10 @@ export const LaunchValidationModal: React.FC<LaunchValidationModalProps> = ({
   const [actionError, setActionError] = useState<{ stage: 'save' | 'launch'; error: string } | null>(null);
 
   const busy = pendingChoice !== null;
+  const launchDisabled = busy || !!copyError;
 
   const handleAction = async (choice: 'save_and_launch' | 'launch_saved') => {
+    if (launchDisabled) return;
     setActionError(null);
     setPendingChoice(choice);
     try {
@@ -56,7 +64,9 @@ export const LaunchValidationModal: React.FC<LaunchValidationModalProps> = ({
           ? 'You have unsaved load order changes and critical mod issues.'
           : report.hasUnsavedChanges
             ? 'Your draft load order differs from the saved ModsConfig.xml.'
-            : 'Critical mod issues were detected in your active load order.'
+            : report.hasCriticalIssues
+              ? 'Critical mod issues were detected in your active load order.'
+              : 'Review installed copies before launching RimWorld.'
       }
       maxWidth="max-w-2xl"
       onClose={() => {
@@ -95,7 +105,7 @@ export const LaunchValidationModal: React.FC<LaunchValidationModalProps> = ({
             <>
               <button
                 type="button"
-                disabled={busy}
+                disabled={launchDisabled}
                 onClick={() => void handleAction('launch_saved')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border cursor-pointer disabled:opacity-40"
                 style={{
@@ -109,7 +119,7 @@ export const LaunchValidationModal: React.FC<LaunchValidationModalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={launchDisabled}
                 onClick={() => void handleAction('save_and_launch')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-40"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
@@ -121,7 +131,7 @@ export const LaunchValidationModal: React.FC<LaunchValidationModalProps> = ({
           ) : (
             <button
               type="button"
-              disabled={busy}
+              disabled={launchDisabled}
               onClick={() => void handleAction('launch_saved')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-40"
               style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
@@ -134,6 +144,33 @@ export const LaunchValidationModal: React.FC<LaunchValidationModalProps> = ({
       }
     >
       <div className="space-y-3 text-xs">
+        {copyError && (
+          <div role="alert" className="rounded-lg p-3 space-y-1 bg-[var(--danger-bg)] text-[var(--danger)]">
+            <strong>Could not verify installed copies</strong>
+            <p className="break-all">{copyError}</p>
+            <p>Launch paused. Close this dialog and select Run to retry.</p>
+          </div>
+        )}
+        {copyIssues.length > 0 && (
+          <div className="rounded-lg p-3 space-y-2 bg-[var(--warning-bg)] text-[var(--warning)]">
+            <strong>Installed copy warnings ({copyIssues.length})</strong>
+            <ul className="max-h-60 overflow-auto space-y-2">
+              {copyIssues.map(issue => (
+                <li key={issue.packageId} className="border-t border-[var(--border-subtle)] pt-2 space-y-1">
+                  <div className="flex flex-wrap justify-between gap-1 font-semibold">
+                    <span className="break-all text-[var(--text-primary)]">{issue.name}</span>
+                    <span>{issue.inDraft && issue.inSaved ? 'Draft and saved' : issue.inDraft ? 'Draft only' : 'Saved only'}</span>
+                  </div>
+                  {issue.packageId !== issue.name && <p className="break-all text-[var(--text-secondary)]">{issue.packageId}</p>}
+                  <InstalledCopies check={issue} />
+                </li>
+              ))}
+            </ul>
+            {copyIssues.some(issue => issue.managed) && (
+              <button disabled={busy} className="tool-button outlined" onClick={onReviewCopies}>Review frozen copies</button>
+            )}
+          </div>
+        )}
         {actionError && (
           <div
             role="alert"

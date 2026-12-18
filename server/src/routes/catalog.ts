@@ -2,8 +2,11 @@ import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { parseBody } from './parseBody.js';
 import type { RouteContext } from '../services/catalog.js';
+import { createLibraryWatcher } from '../services/libraryWatcher.js';
+import { getActiveProfileId } from '../services/profiles.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PROJECT_ROOT } from '../config.js';
 import { SORT_OPTIONS, type BootstrapResponse, type RefreshResponse } from '#shared';
 import { resolvePreviewPath } from '../parsers/aboutParser.js';
 import { readModsConfig } from '../parsers/modsConfigParser.js';
@@ -11,7 +14,7 @@ import { runDiagnostics } from '../engine/diagnostics.js';
 import { sortLoadOrder } from '../engine/sorter.js';
 import { reconcileModHistory } from '../engine/updateTracker.js';
 
-export function registerCatalogRoutes(router: Router, { store, getState, rebuildCache }: RouteContext) {
+export function registerCatalogRoutes(router: Router, { store, getState, rebuildCache, invalidateCache }: RouteContext) {
   function snapshot(state: ReturnType<typeof getState>) {
     const settings = store.getSettings();
     const modsConfig = readModsConfig(settings.configPath);
@@ -44,6 +47,8 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
     const { refresh, settings, userRules } = snapshot(getState());
     res.json({
       ...refresh,
+      gitCheckout: fs.existsSync(path.join(PROJECT_ROOT, '.git')),
+      activeProfileId: getActiveProfileId(store),
       settings,
       userRules,
       modMeta: store.getModMeta(),
@@ -54,8 +59,60 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
     } satisfies BootstrapResponse);
   });
 
-  router.post('/refresh', (_req: Request, res: Response) => {
-    res.json(snapshot(rebuildCache()).refresh);
+  const subscribers = new Set<Response>();
+  const watcher = createLibraryWatcher(store.dataDir, (changedFolders) => {
+    invalidateCache(changedFolders);
+    for (const stream of subscribers) stream.write('event: changed\ndata: 1\n\n');
+  });
+  let heartbeat: NodeJS.Timeout | undefined;
+
+  router.get('/library/events', (_req: Request, res: Response) => {
+    const settings = store.getSettings();
+    if (!settings.autoRefreshLibrary) {
+      res.status(204).end();
+      return;
+    }
+
+    res.set({
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    });
+    res.write(': connected\n\n');
+    subscribers.add(res);
+    res.once('close', () => {
+      subscribers.delete(res);
+      if (subscribers.size) return;
+      clearInterval(heartbeat);
+      heartbeat = undefined;
+      watcher.close();
+      // The next bootstrap must include edits made while there were no listeners.
+      invalidateCache();
+    });
+    watcher.sync(settings);
+    heartbeat ??= setInterval(() => {
+      const current = store.getSettings();
+      if (!current.autoRefreshLibrary) {
+        for (const stream of subscribers) stream.end();
+        return;
+      }
+      watcher.sync(current);
+      for (const stream of subscribers) stream.write(': keep-alive\n\n');
+    }, 15_000);
+  });
+
+  // Tabs receiving the same notification share one scan and one history update.
+  const refreshed = new WeakMap<ReturnType<typeof getState>, RefreshResponse>();
+  router.post('/refresh', (req: Request, res: Response) => {
+    const automatic = req.query.auto === '1';
+    const state = automatic ? getState() : rebuildCache();
+    let response = refreshed.get(state);
+    if (!response) {
+      response = snapshot(state).refresh;
+      refreshed.set(state, response);
+    }
+    if (!automatic && subscribers.size === 1) watcher.cancelPending();
+    res.json(response);
   });
 
   router.get('/updates', (_req: Request, res: Response) => {

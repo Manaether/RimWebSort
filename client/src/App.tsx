@@ -1,4 +1,9 @@
+import { ProfilesModal } from './components/modals/ProfilesModal';
+import { SnapshotsModal } from './components/modals/SnapshotsModal';
+import { checkLaunch } from './services/frozenMods';
+import type { LaunchCheck } from '#shared';
 import { TexturesModal } from './components/modals/TexturesModal';
+import { FrozenModsModal } from './components/modals/FrozenModsModal';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useModManager } from './hooks/useModManager';
@@ -26,9 +31,12 @@ type ActiveModal =
   | null
   | { kind: 'issues'; filter?: string }
   | { kind: 'textures' }
+  | { kind: 'frozen'; modKey?: string }
   | { kind: 'sort' }
   | { kind: 'save' }
-  | { kind: 'launch' }
+  | { kind: 'launch'; check?: LaunchCheck; copyError?: string }
+  | { kind: 'profiles' | 'snapshots' }
+  | { kind: 'waiting'; message: string }
   | { kind: 'modlists' }
   | { kind: 'packs' }
   | { kind: 'saves' }
@@ -59,6 +67,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (modal) return;
       const target = e.target as HTMLElement | null;
       const inInput =
         target?.tagName === 'INPUT' ||
@@ -97,7 +106,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mgr]);
+  }, [mgr, modal]);
 
   if (mgr.loading) {
     return (
@@ -127,15 +136,74 @@ export const App: React.FC = () => {
     );
   }
 
-  const launchReport =
-    modal?.kind === 'launch'
-      ? evaluateLaunchValidation({
-          activeIds: mgr.activeIds,
-          savedActiveIds: mgr.savedConfig.activeMods,
-          diagnostics: mgr.diagnostics,
-          bisectActive: Boolean(mgr.bisect?.active),
-        })
-      : null;
+  const validateLaunch = (savedActiveIds = mgr.savedConfig.activeMods, activeIds = mgr.activeIds) => evaluateLaunchValidation({
+    activeIds,
+    savedActiveIds,
+    diagnostics: mgr.diagnostics,
+    bisectActive: Boolean(mgr.bisect?.active),
+  });
+  const launchReport = modal?.kind === 'launch' ? validateLaunch(modal.check?.savedIds) : null;
+
+  async function openLibraryDialog(kind: 'profiles' | 'snapshots' | 'packs') {
+    setModal({ kind: 'waiting', message: 'Saving pending edits…' });
+    try {
+      await mgr.flushEditor();
+      setModal({ kind });
+    } catch (error) {
+      setModal(null);
+      mgr.showToast('error', 'Could not save pending edits. ' + (error as Error).message);
+    }
+  }
+
+  async function checkAndLaunch(ids = mgr.activeIds) {
+    setModal({ kind: 'waiting', message: 'Checking installed copies…' });
+    let check: LaunchCheck;
+    try {
+      check = await checkLaunch(ids);
+      if (check.issues.length || validateLaunch(check.savedIds, ids).shouldPrompt) {
+        setModal({ kind: 'launch', check });
+        return;
+      }
+    } catch (error) {
+      setModal({ kind: 'launch', copyError: (error as Error).message });
+      return;
+    }
+    try {
+      await api.launchGame(check.savedToken);
+      mgr.showToast('success', 'Launched RimWorld');
+    } catch (error) {
+      mgr.showToast('error', (error as Error).message);
+    } finally {
+      setModal(null);
+    }
+  }
+
+  async function launchReviewed(choice: 'save_and_launch' | 'launch_saved') {
+    const check = modal?.kind === 'launch' ? modal.check : undefined;
+    if (!check) return { ok: false, stage: 'launch', error: 'Run the copy check again.' } as const;
+    const result = await runLaunchAction(choice, {
+      save: () => mgr.saveModsConfigNow(mgr.activeIds, check),
+      launch: () => api.launchGame(choice === 'save_and_launch' ? check.draftToken : check.savedToken),
+    });
+    if (result.ok) {
+      setModal(null);
+      mgr.showToast('success', 'Launched RimWorld');
+    }
+    return result;
+  }
+
+  const restoreProps = {
+    activeIds: mgr.activeIds,
+    groups: mgr.activeProfileGroups,
+    catalogById: mgr.catalogById,
+    onToast: mgr.showToast,
+    onClose: () => setModal(null),
+    onApplied: async () => {
+      setModal(null);
+      await mgr.reloadBootstrap();
+      mgr.showToast('success', 'Configuration applied. Previous draft saved in Snapshots.');
+    },
+  };
 
   return (
     <div className="relative h-full flex flex-col overflow-y-auto">
@@ -148,31 +216,19 @@ export const App: React.FC = () => {
         theme={theme}
         bisect={mgr.bisect}
         onOpenSave={() => setModal({ kind: 'save' })}
-        onLaunchGame={() => {
-          const report = evaluateLaunchValidation({
-            activeIds: mgr.activeIds,
-            savedActiveIds: mgr.savedConfig.activeMods,
-            diagnostics: mgr.diagnostics,
-            bisectActive: Boolean(mgr.bisect?.active),
-          });
-          if (!report.shouldPrompt) {
-            void api
-              .launchGame()
-              .then(() => mgr.showToast('success', 'Launched RimWorld'))
-              .catch((e) => mgr.showToast('error', (e as Error).message));
-            return;
-          }
-          setModal({ kind: 'launch' });
-        }}
+        onLaunchGame={() => checkAndLaunch()}
+        onOpenProfiles={() => openLibraryDialog('profiles')}
+        onOpenSnapshots={() => openLibraryDialog('snapshots')}
         onOpenIssues={(filter) => setModal({ kind: 'issues', filter })}
         onOpenModLists={() => setModal({ kind: 'modlists' })}
-        onOpenPacks={() => setModal({ kind: 'packs' })}
+        onOpenPacks={() => openLibraryDialog('packs')}
         onOpenSaves={() => setModal({ kind: 'saves' })}
         onOpenUpdates={() => setModal({ kind: 'updates' })}
         onOpenCategorize={() => setModal({ kind: 'categorize' })}
         onOpenLogs={() => setModal({ kind: 'logs' })}
         onOpenMultiplayer={() => setModal({ kind: 'multiplayer' })}
         onOpenTextures={() => setModal({ kind: 'textures' })}
+        onOpenFrozen={() => setModal({ kind: 'frozen' })}
         onOpenBisect={() => setModal({ kind: 'bisect' })}
         onOpenSettings={() => setModal({ kind: 'settings' })}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -189,6 +245,7 @@ export const App: React.FC = () => {
       />
 
       <DualModWorkspace
+        onFreeze={mod => setModal({ kind: 'frozen', modKey: mod.modKey })}
         inactiveSort={mgr.filters.inactiveSort}
         onInactiveSortChange={(inactiveSort) => mgr.setFilters({ ...mgr.filters, inactiveSort })}
         canUndo={mgr.canUndo}
@@ -292,6 +349,14 @@ export const App: React.FC = () => {
         />
       )}
 
+      {modal?.kind === 'waiting' && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/65 text-sm text-white" role="status">
+          {modal.message}
+        </div>
+      )}
+      {modal?.kind === 'profiles' && <ProfilesModal {...restoreProps} profileId={mgr.playthroughId} />}
+      {modal?.kind === 'snapshots' && <SnapshotsModal {...restoreProps} gameVersion={mgr.gameVersion.full} />}
+
       {modal?.kind === 'modlists' && (
         <ModListsModal
           modLists={mgr.modLists}
@@ -305,7 +370,7 @@ export const App: React.FC = () => {
             const matched = mgr.modLists.find(
               (l) => l.name === name && l.activeMods.length === ids.length
             );
-            mgr.setActiveProfileId(matched?.id || DEFAULT_PROFILE_ID);
+            if (mgr.playthroughId === DEFAULT_PROFILE_ID) mgr.setActiveProfileId(matched?.id || DEFAULT_PROFILE_ID);
             mgr.commitActiveIds(ids);
             mgr.showToast('info', `Loaded "${name}" (${ids.length} mods)`);
           }}
@@ -358,6 +423,17 @@ export const App: React.FC = () => {
         />
       )}
 
+      {modal?.kind === 'frozen' && (
+        <FrozenModsModal
+          mods={mgr.mods}
+          activeIds={mgr.activeIds}
+          initialModKey={modal.modKey}
+          onRefresh={mgr.refreshAll}
+          onClose={() => setModal(null)}
+          onToast={mgr.showToast}
+        />
+      )}
+
       {modal?.kind === 'textures' && (
         <TexturesModal
           mods={mgr.mods}
@@ -374,9 +450,9 @@ export const App: React.FC = () => {
           activeIds={mgr.activeIds}
           catalogById={mgr.catalogById}
           onUpdateBisect={mgr.setBisect}
-          onApplyBatch={async (ids, saveNow) => {
+          onApplyBatch={async (ids, launch) => {
             mgr.commitActiveIds(ids);
-            if (saveNow) await mgr.saveModsConfigNow(ids);
+            if (launch) await checkAndLaunch(ids);
           }}
           onClose={() => setModal(null)}
         />
@@ -395,6 +471,8 @@ export const App: React.FC = () => {
       {modal?.kind === 'packs' && (
         <ModPacksModal
           packs={mgr.modPacks}
+          groups={mgr.activeProfileGroups}
+          gameVersion={mgr.gameVersion.full}
           activeIds={mgr.activeIds}
           selectedIds={[...mgr.selectedActive, ...mgr.selectedInactive]}
           catalogById={mgr.catalogById}
@@ -423,30 +501,13 @@ export const App: React.FC = () => {
 
       {modal?.kind === 'launch' && launchReport && (
         <LaunchValidationModal
+          copyIssues={modal.check?.issues ?? []}
+          copyError={modal.copyError}
+          onReviewCopies={() => setModal({ kind: 'frozen' })}
           report={launchReport}
           catalogById={mgr.catalogById}
-          onSaveAndLaunch={async () => {
-            const res = await runLaunchAction('save_and_launch', {
-              save: () => mgr.saveModsConfigNow(),
-              launch: () => api.launchGame(),
-            });
-            if (res.ok) {
-              setModal(null);
-              mgr.showToast('success', 'Launched RimWorld');
-            }
-            return res;
-          }}
-          onLaunchSaved={async () => {
-            const res = await runLaunchAction('launch_saved', {
-              save: () => mgr.saveModsConfigNow(),
-              launch: () => api.launchGame(),
-            });
-            if (res.ok) {
-              setModal(null);
-              mgr.showToast('success', 'Launched RimWorld');
-            }
-            return res;
-          }}
+          onSaveAndLaunch={() => launchReviewed('save_and_launch')}
+          onLaunchSaved={() => launchReviewed('launch_saved')}
           onReviewIssues={() => setModal({ kind: 'issues', filter: 'errors' })}
           onClose={() => setModal(null)}
         />
@@ -455,6 +516,7 @@ export const App: React.FC = () => {
       {modal?.kind === 'settings' && mgr.settings && (
         <SettingsModal
           settings={mgr.settings}
+          gitCheckout={mgr.gitCheckout}
           onSaved={async (next) => {
             mgr.setSettings(next);
             await mgr.refreshAll();

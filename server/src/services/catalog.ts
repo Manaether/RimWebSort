@@ -1,5 +1,5 @@
 import { DataStore, readRimWorldVersion } from '../config.js';
-import { scanAllMods } from '../parsers/aboutParser.js';
+import { createModScanner } from '../parsers/aboutParser.js';
 import { loadRimSortDbs } from '../parsers/rimsortDbLoader.js';
 import type { BrokenModFolder, ModRecord, RimSortDbs } from '../types.js';
 
@@ -14,16 +14,18 @@ interface CachedState {
 
 export function createRouteContext(store: DataStore) {
   let cache: CachedState | null = null;
+  const scan = createModScanner();
+  let pendingFolders: Set<string> | undefined;
 
-  const rebuildCache = (): CachedState => {
+  const refresh = (changedFolders?: Set<string>): CachedState => {
     const settings = store.getSettings();
     const gameVersion = readRimWorldVersion(settings.rimWorldPath);
-    const scanned = scanAllMods({
+    const scanned = scan({
       rimWorldPath: settings.rimWorldPath,
       localModsPath: settings.localModsPath,
       workshopPath: settings.workshopPath,
       gameMajorMinor: gameVersion.majorMinor,
-    });
+    }, gameVersion.full, changedFolders);
     const modsByKey: Record<string, ModRecord> = {};
     for (const mod of scanned.mods) {
       modsByKey[mod.modKey] = mod;
@@ -41,13 +43,21 @@ export function createRouteContext(store: DataStore) {
       rimSortDbs,
       gameVersion,
     };
+    pendingFolders = new Set();
     return cache;
   };
 
-  const getState = (): CachedState => cache || rebuildCache();
+  const getState = (): CachedState => cache || refresh(pendingFolders);
+  // A manual refresh must catch nested edits even if a watcher missed them.
+  const rebuildCache = (): CachedState => refresh();
 
-  // A mutation only invalidates the snapshot. The next reader or explicit refresh scans once.
-  const invalidateCache = () => { cache = null; };
+  // Merge watch batches until the next reader. An unknown change or mutation
+  // forces full validation even if a more specific notification follows.
+  const invalidateCache = (changedFolders?: Set<string>) => {
+    cache = null;
+    if (!changedFolders) pendingFolders = undefined;
+    else for (const folder of changedFolders) pendingFolders?.add(folder);
+  };
   return { store, getState, rebuildCache, invalidateCache };
 }
 

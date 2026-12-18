@@ -9,6 +9,8 @@ import { registerGameFilesRoutes } from './gameFiles.js';
 import { registerBisectRoutes } from './bisect.js';
 import { registerActionsRoutes } from './actions.js';
 import { registerRemovalRoutes } from './removal.js';
+import { registerProfileRoutes } from './profiles.js';
+import { registerPortablePackRoutes } from './portablePacks.js';
 
 export function createApiRouter(store: DataStore): Router {
   const router = Router();
@@ -20,6 +22,8 @@ export function createApiRouter(store: DataStore): Router {
   registerBisectRoutes(router, context);
   registerActionsRoutes(router, context);
   registerRemovalRoutes(router, context);
+  registerProfileRoutes(router, context);
+  registerPortablePackRoutes(router, context);
   registerTextureRoutes(router, context);
   return router;
 }

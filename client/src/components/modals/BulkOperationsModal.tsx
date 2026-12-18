@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { TextureAction, TextureOverview, TextureProgress } from '#shared';
 import { api } from '../../api';
+import { formatBytes } from '../../utils/format';
 import type { ModRecord, ModUserMeta } from '../../types';
 import {
   BULK_COLOR_SWATCHES,
@@ -253,10 +254,11 @@ export const BulkOperationsModal: React.FC<BulkOperationsModalProps> = ({
     for (const mod of targets) initial[mod.modKey] = { status: 'pending' };
     setFreezeStates(initial);
 
+    const batchId = targets.length > 1 ? crypto.randomUUID() : undefined;
     const res = await runBulkQueue(
       targets,
       async (mod) => {
-        const result = await api.freezeMod(mod.modKey);
+        const result = await api.freezeMod(mod.modKey, batchId);
         return `Cloned to ${result.destPath}`;
       },
       {
@@ -617,8 +619,10 @@ export const BulkOperationsModal: React.FC<BulkOperationsModalProps> = ({
         {tab === 'freeze' && (
           <div className="space-y-3">
             <p style={{ color: 'var(--text-secondary)' }}>
-              Clones selected Workshop mods into your local <code>Mods/</code> folder so Steam
-              Workshop updates cannot overwrite them.
+              Freezing creates local copies and archives previous managed versions. Close RimWorld first.
+              Estimated additional space{' '}
+              <strong>{formatBytes(freezePlan.eligible.reduce((sum, mod) => sum + mod.sizeBytes, 0))}</strong>.
+              Large mods may require more space.
             </p>
 
             {freezePhase !== 'idle' && (

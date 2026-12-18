@@ -1,3 +1,4 @@
+import { userRulesSchema, modMetaSchema, modGroupSchema } from '../services/editorSchemas.js';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { parseBody } from './parseBody.js';
@@ -10,21 +11,7 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
   });
 
   router.put('/user-rules', (req: Request, res: Response) => {
-    const schema = z.object({
-      rules: z.record(
-        z.object({
-          loadAfter: z.array(z.string()).optional(),
-          loadBefore: z.array(z.string()).optional(),
-          loadTop: z.boolean().optional(),
-          loadBottom: z.boolean().optional(),
-          incompatibleWith: z.array(z.string()).optional(),
-          comment: z.string().optional(),
-        })
-      ),
-      ignoredMods: z.array(z.string()).default([]),
-      ignoredReplacements: z.array(z.string()).optional(),
-    });
-    const data = parseBody(schema, req.body, res);
+    const data = parseBody(userRulesSchema, req.body, res);
     if (!data) return;
     store.saveUserRules(data);
     res.json(data);
@@ -35,22 +22,7 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
   });
 
   router.put('/mod-meta', (req: Request, res: Response) => {
-    const schema = z.record(
-      z.object({
-        tags: z.array(z.string()),
-        color: z.string().optional(),
-        notes: z.string().optional(),
-        favorite: z.boolean().optional(),
-        protection: z
-          .object({
-            lockMove: z.boolean().optional(),
-            lockDeactivate: z.boolean().optional(),
-            lockDelete: z.boolean().optional(),
-          })
-          .optional(),
-      })
-    );
-    const data = parseBody(schema, req.body, res);
+    const data = parseBody(modMetaSchema, req.body, res);
     if (!data) return;
     store.saveModMeta(data);
     res.json(data);
@@ -61,18 +33,7 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
   });
 
   router.put('/mod-groups', (req: Request, res: Response) => {
-    const schema = z.record(
-      z.array(
-        z.object({
-          id: z.string(),
-          name: z.string(),
-          color: z.string().optional(),
-          collapsed: z.boolean(),
-          modIds: z.array(z.string()),
-        })
-      )
-    );
-    const data = parseBody(schema, req.body, res);
+    const data = parseBody(z.record(z.array(modGroupSchema)), req.body, res);
     if (!data) return;
     store.saveModGroups(data);
     res.json(data);
@@ -109,6 +70,8 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
 
   router.put('/settings', (req: Request, res: Response) => {
     const schema = z.object({
+      autoUpdateApp: z.boolean().default(false),
+      autoRefreshLibrary: z.boolean().default(false),
       rimWorldPath: z.string(),
       workshopPath: z.string(),
       localModsPath: z.string(),

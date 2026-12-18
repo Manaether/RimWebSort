@@ -9,7 +9,7 @@ interface BisectModalProps {
   activeIds: string[];
   catalogById: Record<string, ModRecord>;
   onUpdateBisect: (session: BisectSession | null) => void;
-  onApplyBatch: (ids: string[], saveImmediately?: boolean) => Promise<void>;
+  onApplyBatch: (ids: string[], launch?: boolean) => Promise<void>;
   onClose: () => void;
 }
 
@@ -125,7 +125,7 @@ export const BisectModal: React.FC<BisectModalProps> = ({
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   onClick={() =>
-                    void onApplyBatch(bisect.currentBatchIds, true).then(() => api.launchGame())
+                    void onApplyBatch(bisect.currentBatchIds, true)
                   }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-semibold cursor-pointer"
                   style={{ backgroundColor: 'var(--success-bg)', color: 'var(--success)' }}

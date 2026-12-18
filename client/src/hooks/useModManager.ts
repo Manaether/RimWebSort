@@ -21,11 +21,13 @@ import {
 } from '../utils/smartDependencies';
 import { CORE_ID, MOD_SOURCE_RANK, OFFICIAL_IDS } from '#shared';
 import { useLoadOrder } from './useLoadOrder';
+import { useLibraryRefresh } from './useLibraryRefresh';
 import { useModMeta } from './useModMeta';
+import type { LaunchCheck } from '#shared';
 import { useModGroups } from './useModGroups';
 import { useModSelection } from './useModSelection';
 import { DEFAULT_PROFILE_ID } from '../utils/modGroups';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type {
   AppSettings,
@@ -38,6 +40,7 @@ import type {
   ModRecord,
   ModsConfigData,
   ModSource,
+  RefreshResponse,
   RimSortDbStatus,
   UserRulesFile,
 } from '../types';
@@ -88,6 +91,7 @@ export function useModManager() {
   const [modPacks, setModPacks] = useState<ModPack[]>([]);
   const [rimSortDbStatus, setRimSortDbStatus] = useState<RimSortDbStatus | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [gitCheckout, setGitCheckout] = useState(false);
   const [bisect, setBisect] = useState<BisectSession | null>(null);
 
 
@@ -120,8 +124,10 @@ export function useModManager() {
     setToast({ kind, text });
   }, []);
 
-  const { modMeta, resetMeta, updateModMeta, batchUpdateModMeta } = useModMeta(showToast);
+  const { modMeta, resetMeta, updateModMeta, batchUpdateModMeta, flushMeta } = useModMeta(showToast);
+  const [playthroughId, setPlaythroughId] = useState(DEFAULT_PROFILE_ID);
   const {
+    flushGroups,
     activeProfileId,
     setActiveProfileId,
     activeGroups,
@@ -142,11 +148,15 @@ export function useModManager() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Only the latest bootstrap may reset the draft or replace the live subscription.
+  const bootstrapId = useRef(0);
   const loadBootstrap = useCallback(async () => {
+    const requestId = ++bootstrapId.current;
     setLoading(true);
     setError(null);
     try {
       const data = await api.bootstrap();
+      if (requestId !== bootstrapId.current) return;
       setGameVersion(data.gameVersion);
       setMods(data.mods);
       setBrokenFolders(data.brokenFolders);
@@ -156,19 +166,21 @@ export function useModManager() {
       setUserRules(data.userRules);
       resetMeta(data.modMeta);
       resetGroups(data.modGroups || {});
-      setActiveProfileId(DEFAULT_PROFILE_ID);
+      setPlaythroughId(data.activeProfileId ?? DEFAULT_PROFILE_ID);
+      setActiveProfileId(data.activeProfileId ?? DEFAULT_PROFILE_ID);
       setModLists(data.modLists);
       setModPacks(data.modPacks || []);
       setRimSortDbStatus(data.rimSortDbStatus);
       setSettings(data.settings);
+      setGitCheckout(data.gitCheckout);
       setBisect(data.bisect);
       if (data.modsConfig.activeMods.length > 0) {
         setInspectedId(data.modsConfig.activeMods[0]);
       }
     } catch (err) {
-      setError((err as Error).message);
+      if (requestId === bootstrapId.current) setError((err as Error).message);
     } finally {
-      setLoading(false);
+      if (requestId === bootstrapId.current) setLoading(false);
     }
   }, [reset, resetGroups, resetMeta, setActiveProfileId]);
 
@@ -581,24 +593,27 @@ export function useModManager() {
     showToast('info', 'Reverted to last saved ModsConfig.xml');
   }, [commitActiveIds, savedConfig.activeMods, showToast]);
 
+  // Catalog changes leave the draft, its undo history and the saved baseline
+  // intact. Selection and diagnostics already follow the visible catalog above.
+  const applyCatalog = useCallback((data: RefreshResponse) => {
+    setGameVersion(data.gameVersion);
+    setMods(data.mods);
+    setBrokenFolders(data.brokenFolders);
+    setRimSortDbStatus(data.rimSortDbStatus);
+  }, []);
+  const refresh = useLibraryRefresh(loading || error ? null : settings, applyCatalog, showToast);
   const refreshAll = useCallback(async () => {
-    try {
-      const data = await api.refresh();
-      setGameVersion(data.gameVersion);
-      setMods(data.mods);
-      setBrokenFolders(data.brokenFolders);
-      setSavedConfig(data.modsConfig);
-      setRimSortDbStatus(data.rimSortDbStatus);
-      showToast('success', `Rescanned ${data.mods.length} mods from disk`);
-    } catch (err) {
-      showToast('error', (err as Error).message);
-    }
-  }, [showToast]);
+    const data = await refresh('manual');
+    if (!data) return;
+    // A save or backup restore may have completed while this scan was running.
+    setSavedConfig(current => current === savedConfig ? data.modsConfig : current);
+    showToast('success', `Rescanned ${data.mods.length} mods from disk`);
+  }, [refresh, savedConfig, showToast]);
 
   const saveModsConfigNow = useCallback(
-    async (idsToSave?: string[]) => {
+    async (idsToSave?: string[], check?: LaunchCheck) => {
       const target = idsToSave ?? activeIds;
-      const res = await api.saveModsConfig(target);
+      const res = await api.saveModsConfig(target, undefined, check);
       setSavedConfig(res.modsConfig);
       showToast(
         'success',
@@ -670,6 +685,7 @@ export function useModManager() {
     rimSortDbStatus,
     settings,
     setSettings,
+    gitCheckout,
     bisect,
     setBisect,
     inspectedId,
@@ -683,6 +699,8 @@ export function useModManager() {
     activeProfileId,
     setActiveProfileId,
     activeProfileGroups: activeGroups,
+    playthroughId,
+    flushEditor: () => Promise.all([flushMeta(), flushGroups()]),
     createGroup,
     renameGroup,
     deleteGroup,

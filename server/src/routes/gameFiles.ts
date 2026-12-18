@@ -11,17 +11,32 @@ import { parsePlayerLog } from '../engine/logAnalyzer.js';
 import { analyzeColonyTogether } from '../engine/colonyTogetherAnalyzer.js';
 import type { ModsConfigData } from '../types.js';
 import { isWithinRoot } from '../services/paths.js';
+import { inspectLaunch } from '../services/launchCheck.js';
 
 export function registerGameFilesRoutes(router: Router, { store, getState }: RouteContext) {
   const saveConfigSchema = z.object({
     activeMods: z.array(z.string()),
     knownExpansions: z.array(z.string()).optional(),
+    launchReview: z.object({ draftToken: z.string(), savedIds: z.array(z.string()) }).optional(),
   });
 
   router.post('/mods-config/save', (req: Request, res: Response) => {
     const data = parseBody(saveConfigSchema, req.body, res);
     if (!data) return;
     const settings = store.getSettings();
+    if (data.launchReview) {
+      try {
+        const fresh = inspectLaunch(settings, data.activeMods);
+        if (fresh.draftToken !== data.launchReview.draftToken ||
+            JSON.stringify(fresh.savedIds) !== JSON.stringify(data.launchReview.savedIds)) {
+          res.status(409).json({ error: 'Draft copies or saved order changed. Close this check and run again.' });
+          return;
+        }
+      } catch {
+        res.status(409).json({ error: 'Could not verify the library. Check folder access and run again.' });
+        return;
+      }
+    }
     const state = getState();
     const existing = readModsConfig(settings.configPath);
     const knownExpansions =

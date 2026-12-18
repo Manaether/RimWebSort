@@ -9,11 +9,12 @@ const launchLabels: Record<LaunchMode, string> = { steam: 'Steam Protocol', exe:
 
 interface SettingsModalProps {
   settings: AppSettings;
+  gitCheckout: boolean;
   onSaved: (next: AppSettings) => Promise<void>;
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSaved, onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheckout, onSaved, onClose }) => {
   const [form, setForm] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
 
@@ -120,6 +121,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSaved,
           value={form.launchArgs}
           onChange={(v) => setForm({ ...form, launchArgs: v })}
         />
+
+        <div className="rounded-md border border-[var(--border-subtle)] p-3 space-y-1.5">
+          <label className="flex items-center gap-2 font-medium">
+            <input type="checkbox" checked={!!form.autoRefreshLibrary}
+              onChange={event => setForm({ ...form, autoRefreshLibrary: event.target.checked })} />
+            Rescan automatically when mod files change
+          </label>
+          <p className="text-[var(--text-secondary)] leading-relaxed">
+            Wait for disk activity to settle, then refresh installed mods while keeping your draft load order.
+          </p>
+        </div>
+
+        <div className="rounded-md border border-[var(--border-subtle)] p-3 space-y-1.5">
+          <label className="flex items-center gap-2 font-medium">
+            <input type="checkbox" disabled={!gitCheckout} checked={gitCheckout && !!form.autoUpdateApp}
+              onChange={event => setForm({ ...form, autoUpdateApp: event.target.checked })} />
+            Update RimWebSort on startup
+          </label>
+          <p className="text-[var(--text-secondary)] leading-relaxed">
+            {gitCheckout
+              ? 'The Windows launcher installs the latest commit from GitHub main before starting. Local changes pause updates. Your mods and saves are separate.'
+              : 'Automatic updates require a Git clone of Manaether/RimWebSort. ZIP installations use manual updates.'}
+          </p>
+        </div>
 
         <div className="pt-2 flex flex-wrap gap-2">
           <span className="w-full font-semibold" style={{ color: 'var(--text-muted)' }}>

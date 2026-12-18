@@ -1,35 +1,11 @@
+import { createLatestWriter } from '../services/latestWriter';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { ModUserMeta } from '../types';
 
 type Metadata = Record<string, ModUserMeta>;
 
-// The API replaces the whole file. Only send the latest snapshot after an in-flight write.
-export function createMetadataWriter(save: (data: Metadata) => Promise<unknown>, onError: (message: string) => void) {
-  let pending: Metadata | undefined;
-  let writing = false;
-  async function flush() {
-    if (writing) return;
-    writing = true;
-    try {
-      while (pending) {
-        const snapshot = pending;
-        pending = undefined;
-        try {
-          await save(snapshot);
-        } catch (error) {
-          onError((error as Error).message);
-        }
-      }
-    } finally {
-      writing = false;
-    }
-  }
-  return (data: Metadata) => {
-    pending = data;
-    void flush();
-  };
-}
+export const createMetadataWriter = createLatestWriter<Metadata>;
 
 function isModMetaEmpty(patch: ModUserMeta): boolean {
   return (
@@ -96,5 +72,5 @@ export function useModMeta(showToast: (kind: 'error', text: string) => void) {
     scheduleFlush();
   }, [resetMeta, scheduleFlush]);
 
-  return { modMeta, resetMeta, updateModMeta, batchUpdateModMeta };
+  return { flushMeta: () => { flush(); return write.idle(); }, modMeta, resetMeta, updateModMeta, batchUpdateModMeta };
 }

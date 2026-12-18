@@ -1,3 +1,4 @@
+import { createLatestWriter } from '../services/latestWriter';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type { ModGroup, ModGroupsByProfile } from '../types';
@@ -15,35 +16,7 @@ import {
   toggleGroupCollapsed as toggleGroupCollapsedInList,
 } from '../utils/modGroups';
 
-// The API replaces the whole file. Only send the latest snapshot after an in-flight write.
-export function createGroupsWriter(
-  save: (data: ModGroupsByProfile) => Promise<unknown>,
-  onError: (message: string) => void
-) {
-  let pending: ModGroupsByProfile | undefined;
-  let writing = false;
-  async function flush() {
-    if (writing) return;
-    writing = true;
-    try {
-      while (pending) {
-        const snapshot = pending;
-        pending = undefined;
-        try {
-          await save(snapshot);
-        } catch (error) {
-          onError((error as Error).message);
-        }
-      }
-    } finally {
-      writing = false;
-    }
-  }
-  return (data: ModGroupsByProfile) => {
-    pending = data;
-    void flush();
-  };
-}
+export const createGroupsWriter = createLatestWriter<ModGroupsByProfile>;
 
 export function useModGroups(showToast: (kind: 'error', text: string) => void) {
   const [modGroups, setModGroups] = useState<ModGroupsByProfile>({});
@@ -159,6 +132,7 @@ export function useModGroups(showToast: (kind: 'error', text: string) => void) {
   );
 
   return {
+    flushGroups: () => { flush(); return write.idle(); },
     modGroups,
     activeProfileId,
     setActiveProfileId,
