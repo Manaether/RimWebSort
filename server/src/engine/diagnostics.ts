@@ -167,7 +167,7 @@ export function runDiagnostics(params: {
         category: 'duplicate',
         modId,
         modName,
-        message: `Duplicate copies found (${mod.duplicatePaths.length} locations). Using: ${mod.path}`,
+        message: `Duplicate copies found (${mod.duplicatePaths.length} locations). RimWorld loads only one copy and ignores the rest, without reporting which. Resolve the duplicate to be safe.`,
       });
     }
 

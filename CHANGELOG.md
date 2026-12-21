@@ -4,6 +4,8 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- State plainly in duplicate diagnostics that RimWorld loads only one copy of a duplicated package ID without reporting which, instead of naming an assumed winner.
+
 - Share a saved pack or draft as JSON. Preview missing local mods, dependencies and version differences, then save a reusable pack or a separate profile with optional settings.
 
 - Add `install-rimwebsort.bat` to verify or install Node.js 22.12+, npm dependencies, production build, and optional Python/`todds` tools, and guard `start-rimwebsort.bat` when Node.js is missing.

@@ -355,4 +355,22 @@ describe('diagnostics', () => {
     expect(dbs.replacementsByWorkshopId['100']?.newWorkshopId).toBe('300');
     expect(dbs.replacementsByWorkshopId['100']?.newName).toBe('A Mod (Continued)');
   });
+
+  it('reports duplicate package IDs without claiming which copy RimWorld loads', () => {
+    const mod = makeMod({ packageId: 'a', name: 'A' });
+    mod.duplicatePaths = ['C:\\Mods\\a', 'C:\\Steam\\steamapps\\common\\RimWorld\\Mods\\a'];
+    const diagnostics = runDiagnostics({
+      activeIds: ['a'],
+      catalogById: { a: mod },
+      rimSortDbs: emptyDbs(),
+      gameMajorMinor: '1.7',
+      userRules: { rules: {}, ignoredMods: [] },
+    });
+    const dup = diagnostics.issues.find((issue) => issue.category === 'duplicate');
+    expect(dup).toBeDefined();
+    expect(dup!.severity).toBe('warning');
+    expect(dup!.message).toContain('2 locations');
+    expect(dup!.message).not.toContain('Using:');
+    expect(diagnostics.counts.duplicates).toBe(1);
+  });
 });

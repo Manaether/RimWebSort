@@ -4,3 +4,5 @@ data/
 *.log
 .DS_Store
 tools/todds/
+graphify-out/
+rimworld-disposable-fixture/
