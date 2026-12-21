@@ -1,7 +1,7 @@
 import {
-  AlertTriangle, Binary, Bookmark, Boxes, FileText, HardDrive, History, Images,
-  Library, ListChecks, Moon, Package, Play, Save, Settings, ShieldAlert,
-  Snowflake, Sparkles, Stethoscope, Sun, Tags, Users, Archive, UserRound,
+  AlertTriangle, Binary, Bookmark, Boxes, DownloadCloud, FileText, HardDrive, History, Images,
+  Library, ListChecks, Moon, Network, Package, Play, RefreshCw, Save, Settings, ShieldAlert,
+  Snowflake, Sparkles, Stethoscope, Store, Sun, Tags, Users, Archive, UserRound, Gauge,
 } from 'lucide-react';
 import type { BisectSession, DiagnosticsResult } from '../types';
 import { Action, ActionMenu } from './ActionMenu';
@@ -25,7 +25,12 @@ interface TopBarProps {
   onOpenUpdates: () => void;
   onOpenCategorize: () => void;
   onOpenLogs: () => void;
+  onOpenGraph: () => void;
   onOpenMultiplayer: () => void;
+  onOpenWorkshop: () => void;
+  onOpenDownloads: () => void;
+  onOpenSync: () => void;
+  onOpenDashboard: () => void;
   onOpenTextures: () => void;
   onOpenFrozen: () => void;
   onOpenBisect: () => void;
@@ -54,6 +59,10 @@ export function TopBar(props: TopBarProps) {
 
       <nav aria-label="Mod management" className="flex flex-wrap items-center gap-1 max-[960px]:order-last max-[960px]:w-full min-[960px]:border-l min-[960px]:pl-3 border-[var(--border-subtle)]">
         <ActionMenu icon={Library} label="Library">
+          <Action icon={Gauge} onClick={props.onOpenDashboard}>Dashboard</Action>
+          <Action icon={Store} onClick={props.onOpenWorkshop}>Browse Workshop</Action>
+          <Action icon={DownloadCloud} onClick={props.onOpenDownloads}>Download manager</Action>
+          <Action icon={RefreshCw} onClick={props.onOpenSync}>Subscription sync</Action>
           <Action icon={History} onClick={props.onOpenUpdates}>Mod updates</Action>
           <Action icon={Snowflake} onClick={props.onOpenFrozen}>Frozen copies</Action>
           <Action icon={Tags} onClick={props.onOpenCategorize}>Auto-tag mods</Action>
@@ -77,6 +86,7 @@ export function TopBar(props: TopBarProps) {
             </Action>}
             <hr />
           </>}
+          <Action icon={Network} onClick={props.onOpenGraph}>Dependency graph</Action>
           <Action icon={FileText} onClick={props.onOpenLogs}>Game logs</Action>
           <Action icon={Users} onClick={props.onOpenMultiplayer}>Multiplayer analysis</Action>
           <Action icon={Binary} onClick={props.onOpenBisect}>Bisect load order</Action>

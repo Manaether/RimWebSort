@@ -129,6 +129,43 @@ export interface DiagnosticIssue {
   searchUrl?: string;
 }
 
+export type DependencyEdgeKind = 'dependency' | 'incompatibility';
+export type DependencyEdgeSource = 'aboutXml' | 'rimSortDb' | 'rules';
+
+export interface DependencyGraphNode {
+  id: string;
+  name: string;
+  workshopId?: string;
+  active: boolean;
+  /** Catalog mod key, used to fetch the preview banner. */
+  modKey?: string;
+  hasPreview?: boolean;
+}
+
+export interface DependencyGraphEdge {
+  /** Dependent mod (or lexicographically smaller side for incompatibilities). */
+  from: string;
+  /** Declared dependency target (or the other side for incompatibilities). */
+  to: string;
+  kind: DependencyEdgeKind;
+  source: DependencyEdgeSource;
+}
+
+export interface DependencyGraphMissingNode {
+  id: string;
+  name?: string;
+  workshopId?: string;
+  requiredBy: string[];
+}
+
+export interface DependencyGraphResponse {
+  nodes: DependencyGraphNode[];
+  edges: DependencyGraphEdge[];
+  missing: DependencyGraphMissingNode[];
+  /** Each cycle lists its node IDs in load order; the smallest ID comes first. */
+  cycles: string[][];
+}
+
 export interface DiagnosticsResult {
   issues: DiagnosticIssue[];
   counts: {
@@ -369,6 +406,109 @@ export interface SteamUgcResponse {
   error?: string;
 }
 
+// Download manager (#21): installation progress is tracked separately from subscription.
+export type WorkshopDownloadStatus = 'pending' | 'downloading' | 'installed' | 'failed';
+
+export interface WorkshopItemState {
+  workshopId: string;
+  state: number; // raw EItemState flags from Steam
+  subscribed: boolean;
+  installed: boolean;
+  needsUpdate: boolean;
+  downloading: boolean;
+  bytesDownloaded: number | null;
+  bytesTotal: number | null;
+}
+
+export interface WorkshopItemStateResponse {
+  ok: boolean;
+  items: WorkshopItemState[];
+  error?: string;
+}
+
+export interface WorkshopDownloadItem {
+  workshopId: string;
+  status: WorkshopDownloadStatus;
+  bytesDownloaded: number | null;
+  bytesTotal: number | null;
+}
+
+export interface WorkshopDownloadRequest {
+  workshopIds: string[];
+  highPriority?: boolean;
+}
+
+export interface WorkshopDownloadResponse {
+  ok: boolean;
+  downloads: WorkshopDownloadItem[];
+  error?: string;
+}
+
+// Workshop browse results normalized from Steam's server-rendered browse page.
+export interface WorkshopModSummary {
+  workshopId: string;
+  title: string;
+  description: string;
+  previewUrl: string | null;
+  creatorId: string | null;
+  tags: string[];
+  subscriptions: number;
+  lifetimeSubscriptions: number;
+  favorited: number;
+  views: number;
+  fileSizeBytes: number;
+  timeCreated: number | null;
+  timeUpdated: number | null;
+  rating: number | null; // null when Steam reports no votes (raw value -1)
+  totalVotes: number;
+  accepted: boolean;
+}
+
+export interface WorkshopBrowseResponse {
+  query: {
+    search: string;
+    page: number;
+    totalPages: number;
+    totalCount: number;
+  };
+  results: WorkshopModSummary[];
+}
+
+export interface WorkshopSubscribedResponse {
+  ok: boolean;
+  ids: string[];
+  error?: string;
+}
+
+// Subscription sync (#25): reconciles Steam subscriptions with Workshop folders on disk.
+export type WorkshopSyncCategory =
+  | 'pendingDownload'
+  | 'unsubscribedLeftover'
+  | 'missingFiles';
+
+export interface WorkshopSyncEntry {
+  workshopId: string;
+  category: WorkshopSyncCategory;
+  subscribed: boolean;
+  installed: boolean;
+  name?: string; // local catalog name when the mod is known
+}
+
+export interface WorkshopSyncSummary {
+  inSync: number;
+  pendingDownload: number;
+  unsubscribedLeftover: number;
+  missingFiles: number;
+}
+
+export interface WorkshopSyncResponse {
+  ok: boolean;
+  entries: WorkshopSyncEntry[]; // only out-of-sync items; inSync count lives in summary
+  summary: WorkshopSyncSummary;
+  workshopPath?: string;
+  error?: string;
+}
+
 export type ColonyTogetherRiskLevel = 'clean' | 'info' | 'warning' | 'high';
 
 export interface ColonyTogetherProblemRow {
@@ -432,6 +572,25 @@ export interface ColonyTogetherReport {
   problems: ColonyTogetherProblemRow[];
   selfChangingSettings: ColonyTogetherSelfChangingSetting[];
   modAssessments: Record<string, ColonyTogetherModAssessment>;
+}
+
+export interface MultiplayerManifestMod {
+  id: string;
+  name: string;
+  workshopId?: string;
+  version?: string;
+  sizeBytes: number;
+}
+
+export interface MultiplayerManifest {
+  format: 'rimwebsort.manifest';
+  version: 1;
+  playerLabel: string;
+  generatedAt: string;
+  gameVersion?: string;
+  settingsHash?: string;
+  settingsFileCount: number;
+  mods: MultiplayerManifestMod[];
 }
 
 export interface ModPack {

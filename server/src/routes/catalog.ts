@@ -11,6 +11,7 @@ import { SORT_OPTIONS, type BootstrapResponse, type RefreshResponse } from '#sha
 import { resolvePreviewPath } from '../parsers/aboutParser.js';
 import { readModsConfig } from '../parsers/modsConfigParser.js';
 import { runDiagnostics } from '../engine/diagnostics.js';
+import { buildDependencyGraph } from '../engine/dependencyGraph.js';
 import { sortLoadOrder } from '../engine/sorter.js';
 import { reconcileModHistory } from '../engine/updateTracker.js';
 
@@ -159,6 +160,19 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
       userRules,
     });
     res.json(diagnostics);
+  });
+
+  router.post('/dependency-graph', (req: Request, res: Response) => {
+    const data = parseBody(activeIdsSchema, req.body, res);
+    if (!data) return;
+    const state = getState();
+    const graph = buildDependencyGraph({
+      catalogById: state.catalogById,
+      rimSortDbs: state.rimSortDbs,
+      userRules: store.getUserRules(),
+      activeIds: data.activeIds,
+    });
+    res.json(graph);
   });
 
   router.post('/sort/preview', (req: Request, res: Response) => {

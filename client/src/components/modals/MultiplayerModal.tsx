@@ -17,7 +17,13 @@ import type {
   ColonyTogetherReport,
   ColonyTogetherRiskLevel,
   ModRecord,
+  MultiplayerManifest,
 } from '../../types';
+import {
+  buildMultiplayerSyncPlan,
+  parseMultiplayerManifest,
+  type MultiplayerSyncPlan,
+} from '../../utils/multiplayerSync';
 import { ModalShell } from './ModalShell';
 
 interface MultiplayerModalProps {
@@ -26,11 +32,12 @@ interface MultiplayerModalProps {
   onInspect: (idLower: string) => void;
   onEnableMods: (ids: string[]) => void;
   onDisableMods: (ids: string[]) => void;
+  onApplyOrder: (ids: string[]) => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
   onClose: () => void;
 }
 
-type MultiplayerTab = 'audit' | 'problems' | 'scan' | 'settings';
+type MultiplayerTab = 'audit' | 'problems' | 'scan' | 'settings' | 'sync';
 
 const COLONY_TOGETHER_WORKSHOP_ID = '3825809806';
 const MULTIPLAYER_PACKAGE_ID = 'rimworld.multiplayer';
@@ -77,6 +84,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   onInspect,
   onEnableMods,
   onDisableMods,
+  onApplyOrder,
   onToast,
   onClose,
 }) => {
@@ -110,6 +118,53 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
   const [settingsSearch, setSettingsSearch] = useState('');
 
+  const [ownManifest, setOwnManifest] = useState<MultiplayerManifest | null>(null);
+  const [ownManifestLoading, setOwnManifestLoading] = useState(false);
+  const [ownManifestError, setOwnManifestError] = useState<string | null>(null);
+  const [partnerText, setPartnerText] = useState('');
+  const [partnerError, setPartnerError] = useState<string | null>(null);
+  const [syncPlan, setSyncPlan] = useState<MultiplayerSyncPlan | null>(null);
+
+  const loadOwnManifest = useCallback(async () => {
+    setOwnManifestLoading(true);
+    setOwnManifestError(null);
+    try {
+      setOwnManifest(await api.getMultiplayerManifest());
+    } catch (err) {
+      setOwnManifestError((err as Error).message);
+    } finally {
+      setOwnManifestLoading(false);
+    }
+  }, []);
+
+  const runSyncCompare = useCallback(async () => {
+    const parsed = parseMultiplayerManifest(partnerText);
+    if (parsed.error || !parsed.manifest) {
+      setPartnerError(parsed.error ?? 'Unknown parse error.');
+      setSyncPlan(null);
+      return;
+    }
+    setPartnerError(null);
+    let manifestForCompare = ownManifest;
+    if (!manifestForCompare) {
+      try {
+        const fresh = await api.getMultiplayerManifest();
+        setOwnManifest(fresh);
+        manifestForCompare = fresh;
+      } catch {
+        // Settings/game-version comparison falls back to "unknown" without it.
+      }
+    }
+    setSyncPlan(
+      buildMultiplayerSyncPlan({
+        manifest: parsed.manifest,
+        ownManifest: manifestForCompare ?? undefined,
+        ownActiveIds: activeIds,
+        catalogById,
+      })
+    );
+  }, [partnerText, ownManifest, activeIds, catalogById]);
+
   const loadReport = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -142,6 +197,12 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       cancelled = true;
     };
   }, [activeIds]);
+
+  useEffect(() => {
+    if (tab === 'sync' && !ownManifest && !ownManifestLoading) {
+      void loadOwnManifest();
+    }
+  }, [tab, ownManifest, ownManifestLoading, loadOwnManifest]);
 
   const activeSet = useMemo(
     () => new Set(activeIds.map((id) => id.toLowerCase())),
@@ -616,6 +677,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     'settings',
                     `Self-Changing Settings (${report.selfChangingSettings.length})`,
                   ],
+                  ['sync', 'Player Sync'],
                 ] as Array<[MultiplayerTab, string]>
               ).map(([id, label]) => {
                 const active = tab === id;
@@ -1162,6 +1224,251 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                         </div>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tab 5: Player Sync */}
+            {tab === 'sync' && (
+              <div className="space-y-3">
+                <div
+                  className="rounded-md border p-3 space-y-2"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">Your manifest</span>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void loadOwnManifest()}
+                        disabled={ownManifestLoading}
+                        className="px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer btn-transition"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {ownManifestLoading ? 'Loading…' : 'Refresh'}
+                      </button>
+                      {ownManifest && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard
+                                .writeText(JSON.stringify(ownManifest, null, 2))
+                                .then(() => onToast('success', 'Manifest copied to clipboard.'))
+                                .catch(() => onToast('error', 'Clipboard copy failed.'));
+                            }}
+                            className="px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer btn-transition"
+                            style={{ backgroundColor: 'var(--info-bg)', color: 'var(--info)' }}
+                          >
+                            Copy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const blob = new Blob(
+                                [JSON.stringify(ownManifest, null, 2)],
+                                { type: 'application/json' }
+                              );
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = 'rimwebsort-manifest.json';
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer btn-transition"
+                            style={{ backgroundColor: 'var(--success-bg)', color: 'var(--success)' }}
+                          >
+                            Download
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {ownManifestError ? (
+                    <div className="text-[11px]" style={{ color: 'var(--danger)' }}>
+                      {ownManifestError}
+                    </div>
+                  ) : ownManifest ? (
+                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      {ownManifest.mods.length} active mod(s)
+                      {ownManifest.gameVersion ? ` · game ${ownManifest.gameVersion}` : ''}
+                      {ownManifest.settingsHash
+                        ? ` · settings hash ${ownManifest.settingsHash} (${ownManifest.settingsFileCount} file(s))`
+                        : ' · settings unavailable'}
+                    </div>
+                  ) : (
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      No manifest loaded yet.
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className="rounded-md border p-3 space-y-2"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <span className="text-sm font-semibold">Partner manifest</span>
+                  <textarea
+                    value={partnerText}
+                    onChange={(e) => setPartnerText(e.target.value)}
+                    rows={5}
+                    placeholder="Paste the partner's rimwebsort-manifest JSON here…"
+                    className="w-full p-2 rounded border outline-none font-mono text-[11px] resize-y"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void runSyncCompare()}
+                      disabled={!partnerText.trim()}
+                      className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer btn-transition disabled:opacity-50"
+                      style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                    >
+                      Compare with partner
+                    </button>
+                    {partnerError && (
+                      <span className="text-[11px]" style={{ color: 'var(--danger)' }}>
+                        {partnerError}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {syncPlan && (
+                  <div
+                    className="rounded-md border p-3 space-y-2.5"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-semibold">
+                        Sync preview — {syncPlan.partner.playerLabel || 'Partner'}
+                      </span>
+                      <span
+                        className="px-1.5 py-0.5 rounded text-[10px]"
+                        style={{
+                          backgroundColor:
+                            syncPlan.settingsComparison === 'match'
+                              ? 'var(--success-bg)'
+                              : syncPlan.settingsComparison === 'mismatch'
+                                ? 'var(--warning-bg)'
+                                : 'var(--bg-surface)',
+                          color:
+                            syncPlan.settingsComparison === 'match'
+                              ? 'var(--success)'
+                              : syncPlan.settingsComparison === 'mismatch'
+                                ? 'var(--warning)'
+                                : 'var(--text-muted)',
+                        }}
+                      >
+                        Settings: {syncPlan.settingsComparison}
+                      </span>
+                      {syncPlan.gameVersionMismatch && (
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px]"
+                          style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                        >
+                          Game version mismatch
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      className="text-[11px] tabular-nums"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      +{syncPlan.comparison.counts.added} to enable · −
+                      {syncPlan.comparison.counts.removed} only on your side ·{' '}
+                      {syncPlan.comparison.counts.reordered} reordered ·{' '}
+                      {syncPlan.comparison.counts.updated} version change(s)
+                    </div>
+
+                    {syncPlan.missingContent.length > 0 && (
+                      <div
+                        className="rounded p-2 text-[11px] space-y-1"
+                        style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                      >
+                        <div className="font-medium">
+                          Not in your mod library — ask the partner for these:
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {syncPlan.missingContent.map((mod) => (
+                            <span
+                              key={mod.id}
+                              className="px-1.5 py-0.5 rounded bg-[rgba(0,0,0,0.15)] font-mono"
+                            >
+                              {mod.name}
+                              {mod.workshopId ? ` (${mod.workshopId})` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {syncPlan.enableCandidates.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onEnableMods(syncPlan.enableCandidates.map((mod) => mod.id));
+                            onToast(
+                              'success',
+                              `Enabled ${syncPlan.enableCandidates.length} mod(s) from partner list.`
+                            );
+                          }}
+                          className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer btn-transition"
+                          style={{ backgroundColor: 'var(--success-bg)', color: 'var(--success)' }}
+                        >
+                          Enable {syncPlan.enableCandidates.length} mod(s)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onApplyOrder(syncPlan.orderToApply);
+                          onToast('success', 'Applied partner load order.');
+                        }}
+                        className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer btn-transition"
+                        style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                      >
+                        Apply partner order
+                      </button>
+                    </div>
+
+                    {syncPlan.comparison.reordered.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                          Position changes (partner order applied to shared mods):
+                        </div>
+                        <div className="max-h-40 overflow-y-auto space-y-0.5">
+                          {syncPlan.comparison.reordered.slice(0, 20).map((item) => (
+                            <div key={item.id} className="text-[11px] flex items-center gap-1.5">
+                              <span>{item.name}</span>
+                              <span className="font-mono" style={{ color: 'var(--text-muted)' }}>
+                                #{item.baseIndex + 1} → #{item.targetIndex + 1}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

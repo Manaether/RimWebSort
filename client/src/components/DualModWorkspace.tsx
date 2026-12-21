@@ -3,6 +3,7 @@ import {
 } from '@dnd-kit/core';
 import { ACTIVE_VIEWPORT, INACTIVE_VIEWPORT, detectModDrop, draggedIds, type Insertion } from '../utils/modDrop';
 import { activeDependents } from '../utils/dependents';
+import { localMetrics } from '../services/localMetrics';
 import { partitionByProtection } from '../utils/modProtection';
 import {
   planSmartActivation,
@@ -204,13 +205,17 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
     resetDrag();
     if (!over) return;
     const id = String(active.id);
+    const ids = active.data.current?.inactive
+      ? draggedIds(id, inactiveIds, selectedInactive)
+      : draggedIds(id, filteredActiveIds, selectedActive);
+    if (!ids.length) return;
     if (!active.data.current?.inactive) {
       if (over.id === INACTIVE_VIEWPORT) {
-        const ids = draggedIds(id, filteredActiveIds, selectedActive);
-        if (ids.length) requestDisable(ids);
+        localMetrics.record('deactivateDrop');
+        requestDisable(ids);
       } else {
-        const ids = draggedIds(id, filteredActiveIds, selectedActive);
-        if (ids.length > 0 && typeof over.id === 'string' && !ids.includes(over.id)) {
+        if (typeof over.id === 'string' && !ids.includes(over.id)) {
+          localMetrics.record('reorderDrop');
           const { allowed } = partitionByProtection(ids, modMeta, 'move');
           if (allowed.length === 0) {
             onToast('info', `${ids.length} movement-pinned mod(s) stayed in place`);
@@ -221,8 +226,7 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
       }
       return;
     }
-    const ids = draggedIds(id, inactiveIds, selectedInactive);
-    if (!ids.length) return;
+    localMetrics.record('activateDrop');
     const target = over.id === ACTIVE_VIEWPORT
       ? undefined
       : { id: String(over.id), after: Boolean(collisions?.[0]?.data?.after) };

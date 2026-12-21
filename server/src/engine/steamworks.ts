@@ -1,4 +1,8 @@
-import { STEAM_APP_ID, STEAM_ACTIONS, type SteamUgcAction, type SteamUgcItemResult } from '#shared';
+import {
+  STEAM_APP_ID, STEAM_ACTIONS,
+  type SteamUgcAction, type SteamUgcItemResult,
+  type WorkshopDownloadItem, type WorkshopItemState,
+} from '#shared';
 import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,12 +12,13 @@ import { PROJECT_ROOT } from '../config.js';
 
 const execFileAsync = promisify(execFile);
 
-type SteamHelperAction = 'status' | SteamUgcAction;
+export type SteamHelperAction = 'status' | 'list-subscribed' | 'item-state' | 'download' | SteamUgcAction;
 
 const helperOutput = z.object({
   ok: z.boolean(),
-  action: z.enum(['status', ...STEAM_ACTIONS]).optional(),
+  action: z.enum(['status', 'list-subscribed', 'item-state', 'download', ...STEAM_ACTIONS]).optional(),
   subscribedCount: z.number().optional(),
+  ids: z.array(z.string().regex(/^\d+$/)).optional(),
   error: z.string().nullish(),
   results: z.array(z.object({
     workshopId: z.string().regex(/^\d+$/),
@@ -21,6 +26,22 @@ const helperOutput = z.object({
     failed: z.boolean(),
     timedOut: z.boolean(),
   }) satisfies z.ZodType<SteamUgcItemResult>).optional(),
+  items: z.array(z.object({
+    workshopId: z.string().regex(/^\d+$/),
+    state: z.number(),
+    subscribed: z.boolean(),
+    installed: z.boolean(),
+    needsUpdate: z.boolean(),
+    downloading: z.boolean(),
+    bytesDownloaded: z.number().nullable(),
+    bytesTotal: z.number().nullable(),
+  }) satisfies z.ZodType<WorkshopItemState>).optional(),
+  downloads: z.array(z.object({
+    workshopId: z.string().regex(/^\d+$/),
+    status: z.enum(['pending', 'downloading', 'installed', 'failed']),
+    bytesDownloaded: z.number().nullable(),
+    bytesTotal: z.number().nullable(),
+  }) satisfies z.ZodType<WorkshopDownloadItem>).optional(),
 });
 
 export type SteamUgcActionResult = z.infer<typeof helperOutput>;
@@ -57,6 +78,7 @@ export async function runSteamUgcAction(params: {
   rimWorldPath: string;
   action: SteamHelperAction;
   workshopIds: string[];
+  highPriority?: boolean;
 }): Promise<SteamUgcActionResult> {
   const dllPath = resolveSteamApiDll(params.rimWorldPath);
   if (!dllPath) {
@@ -74,6 +96,9 @@ export async function runSteamUgcAction(params: {
   const args = [scriptPath, '--app-id', STEAM_APP_ID, '--dll', dllPath, '--action', params.action];
   if (params.workshopIds.length > 0) {
     args.push('--ids', params.workshopIds.join(','));
+  }
+  if (params.action === 'download' && params.highPriority) {
+    args.push('--high-priority');
   }
 
   const pythonCommands = ['python', 'py'];

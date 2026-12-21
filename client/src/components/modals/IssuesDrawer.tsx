@@ -5,6 +5,13 @@ import { MissingDependencies } from './MissingDependencies';
 import type { BrokenModFolder, DiagnosticsResult } from '../../types';
 import { ModalShell } from './ModalShell';
 
+export type IssuesTab = 'issues' | 'missingSheet' | 'broken';
+
+/** Map the initial filter onto the starting tab; 'broken' is an entry token. */
+export function initialTabFor(filter: string, brokenFolderCount: number): IssuesTab {
+  return filter === 'broken' && brokenFolderCount > 0 ? 'broken' : 'issues';
+}
+
 export interface IssuesDrawerProps {
   diagnostics: DiagnosticsResult;
   brokenFolders: BrokenModFolder[];
@@ -30,8 +37,8 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   onClose,
   onToast,
 }) => {
-  const [filter, setFilter] = useState(initialFilter);
-  const [tab, setTab] = useState<'issues' | 'missingSheet' | 'broken'>('issues');
+  const [filter, setFilter] = useState(initialFilter === 'broken' ? 'all' : initialFilter);
+  const [tab, setTab] = useState<IssuesTab>(() => initialTabFor(initialFilter, brokenFolders.length));
   const filteredIssues = useMemo(() => {
     return diagnostics.issues.filter((i) => {
       if (filter === 'all') return true;
@@ -124,6 +131,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
               <option value="outdated_version">Outdated Versions</option>
               <option value="load_order">Load Order Violations</option>
               <option value="incompatibility">Incompatibilities</option>
+              <option value="duplicate">Duplicate packages</option>
               <option value="replacement">Available Upgrades</option>
             </select>
           )}

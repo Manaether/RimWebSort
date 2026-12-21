@@ -29,6 +29,17 @@ describe('steamworks helper & API validation', () => {
     expect(parsed.results?.[0].workshopId).toBe('123');
   });
 
+  it('parses list-subscribed ids output', () => {
+    const stdout = [
+      'Setting breakpad minidump AppID = 294100',
+      'RIMWEBSORT_JSON:{"ok":true,"action":"list-subscribed","ids":["111","222"]}',
+    ].join('\n');
+
+    const parsed = parseSteamworksHelperOutput(stdout);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.ids).toEqual(['111', '222']);
+  });
+
   it('handles missing or malformed Steamworks helper output', () => {
     expect(parseSteamworksHelperOutput('no json here').ok).toBe(false);
     expect(parseSteamworksHelperOutput('RIMWEBSORT_JSON:{bad').ok).toBe(false);

@@ -3,7 +3,7 @@ import type { DiagnosticsResult, ModRecord, ReplacementHint } from '../types';
 export interface ComparableModList {
   id: string;
   name: string;
-  kind: 'draft' | 'saved_config' | 'profile' | 'snapshot';
+  kind: 'draft' | 'saved_config' | 'profile' | 'snapshot' | 'manifest';
   activeMods: string[];
   gameVersion?: string;
   updatedAt?: string;

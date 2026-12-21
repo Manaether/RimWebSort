@@ -1,10 +1,11 @@
 import { ProfilesModal } from './components/modals/ProfilesModal';
 import { SnapshotsModal } from './components/modals/SnapshotsModal';
 import { checkLaunch } from './services/frozenMods';
+import { localMetrics, type ToolId } from './services/localMetrics';
 import type { LaunchCheck } from '#shared';
 import { TexturesModal } from './components/modals/TexturesModal';
 import { FrozenModsModal } from './components/modals/FrozenModsModal';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { useModManager } from './hooks/useModManager';
 import { TopBar } from './components/TopBar';
@@ -17,11 +18,16 @@ import { ModListsModal } from './components/modals/ModListsModal';
 import { SavesModal } from './components/modals/SavesModal';
 import { RulesModal } from './components/modals/RulesModal';
 import { LogViewerModal } from './components/modals/LogViewerModal';
+import { DependencyGraphModal } from './components/modals/DependencyGraphModal';
 import { MultiplayerModal } from './components/modals/MultiplayerModal';
 import { UpdatesModal } from './components/modals/UpdatesModal';
 import { ModPacksModal } from './components/modals/ModPacksModal';
 import { AutoCategorizeModal } from './components/modals/AutoCategorizeModal';
 import { BisectModal } from './components/modals/BisectModal';
+import { WorkshopBrowserModal } from './components/modals/WorkshopBrowserModal';
+import { DownloadManagerModal } from './components/modals/DownloadManagerModal';
+import { SubscriptionSyncModal } from './components/modals/SubscriptionSyncModal';
+import { DashboardModal } from './components/modals/DashboardModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { LaunchValidationModal } from './components/modals/LaunchValidationModal';
 import { evaluateLaunchValidation, runLaunchAction } from './utils/launchValidation';
@@ -30,31 +36,28 @@ import { DEFAULT_PROFILE_ID } from './utils/modGroups';
 type ActiveModal =
   | null
   | { kind: 'issues'; filter?: string }
-  | { kind: 'textures' }
   | { kind: 'frozen'; modKey?: string }
-  | { kind: 'sort' }
-  | { kind: 'save' }
   | { kind: 'launch'; check?: LaunchCheck; copyError?: string }
-  | { kind: 'profiles' | 'snapshots' }
   | { kind: 'waiting'; message: string }
-  | { kind: 'modlists' }
-  | { kind: 'packs' }
-  | { kind: 'saves' }
-  | { kind: 'updates' }
-  | { kind: 'categorize' }
-  | { kind: 'rules' }
-  | { kind: 'logs' }
-  | { kind: 'multiplayer' }
-  | { kind: 'bisect' }
-  | { kind: 'settings' };
+  | { kind: Exclude<ToolId, 'issues' | 'frozen' | 'launch'> };
 
 export const App: React.FC = () => {
   const mgr = useModManager();
   const [modal, setModal] = useState<ActiveModal>(null);
+  const tool = modal?.kind;
+  useEffect(() => {
+    if (tool && tool !== 'waiting') localMetrics.record(tool);
+  }, [tool]);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('rimwebsort-theme') as 'dark' | 'light') || 'dark';
   });
   const searchRef = useRef<HTMLInputElement>(null);
+
+  // Hooks must run unconditionally: keep this above the loading/error early returns.
+  const installedWorkshopIds = useMemo(
+    () => new Set(mgr.mods.map(m => m.workshopId).filter((id): id is string => !!id)),
+    [mgr.mods],
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -156,6 +159,7 @@ export const App: React.FC = () => {
   }
 
   async function checkAndLaunch(ids = mgr.activeIds) {
+    localMetrics.record('run');
     setModal({ kind: 'waiting', message: 'Checking installed copies…' });
     let check: LaunchCheck;
     try {
@@ -226,7 +230,12 @@ export const App: React.FC = () => {
         onOpenUpdates={() => setModal({ kind: 'updates' })}
         onOpenCategorize={() => setModal({ kind: 'categorize' })}
         onOpenLogs={() => setModal({ kind: 'logs' })}
+        onOpenGraph={() => setModal({ kind: 'graph' })}
         onOpenMultiplayer={() => setModal({ kind: 'multiplayer' })}
+        onOpenWorkshop={() => setModal({ kind: 'workshop' })}
+        onOpenDownloads={() => setModal({ kind: 'downloads' })}
+        onOpenSync={() => setModal({ kind: 'sync' })}
+        onOpenDashboard={() => setModal({ kind: 'dashboard' })}
         onOpenTextures={() => setModal({ kind: 'textures' })}
         onOpenFrozen={() => setModal({ kind: 'frozen' })}
         onOpenBisect={() => setModal({ kind: 'bisect' })}
@@ -298,6 +307,8 @@ export const App: React.FC = () => {
 
       {modal?.kind === 'issues' && mgr.diagnostics && (
         <IssuesDrawer
+          // Remount when the entry filter changes: initialFilter only seeds state.
+          key={`issues-${modal.filter || 'all'}`}
           diagnostics={mgr.diagnostics}
           brokenFolders={mgr.brokenFolders}
           initialFilter={modal.filter || 'all'}
@@ -411,6 +422,15 @@ export const App: React.FC = () => {
         />
       )}
 
+      {modal?.kind === 'graph' && (
+        <DependencyGraphModal
+          activeIds={mgr.activeIds}
+          focusIds={[...mgr.selectedActive, ...mgr.selectedInactive]}
+          onInspect={mgr.setInspectedId}
+          onClose={() => setModal(null)}
+        />
+      )}
+
       {modal?.kind === 'multiplayer' && (
         <MultiplayerModal
           activeIds={mgr.activeIds}
@@ -418,6 +438,7 @@ export const App: React.FC = () => {
           onInspect={mgr.setInspectedId}
           onEnableMods={mgr.enableMods}
           onDisableMods={mgr.disableMods}
+          onApplyOrder={mgr.commitActiveIds}
           onToast={mgr.showToast}
           onClose={() => setModal(null)}
         />
@@ -441,6 +462,21 @@ export const App: React.FC = () => {
           catalog={mgr.catalogById}
           onRefresh={mgr.refreshAll}
           onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal?.kind === 'dashboard' && (
+        <DashboardModal
+          catalogById={mgr.catalogById}
+          activeIds={mgr.activeIds}
+          brokenFolderCount={mgr.brokenFolders.length}
+          diagnostics={mgr.diagnostics}
+          onClose={() => setModal(null)}
+          onOpenIssues={(filter) => setModal({ kind: 'issues', filter })}
+          onOpenGraph={() => setModal({ kind: 'graph' })}
+          onOpenSort={() => setModal({ kind: 'sort' })}
+          onOpenUpdates={() => setModal({ kind: 'updates' })}
+          onOpenTextures={() => setModal({ kind: 'textures' })}
         />
       )}
 
@@ -510,6 +546,25 @@ export const App: React.FC = () => {
           onLaunchSaved={() => launchReviewed('launch_saved')}
           onReviewIssues={() => setModal({ kind: 'issues', filter: 'errors' })}
           onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal?.kind === 'workshop' && (
+        <WorkshopBrowserModal
+          installedWorkshopIds={installedWorkshopIds}
+          onClose={() => setModal(null)}
+          onToast={mgr.showToast}
+        />
+      )}
+
+      {modal?.kind === 'downloads' && (
+        <DownloadManagerModal onClose={() => setModal(null)} />
+      )}
+
+      {modal?.kind === 'sync' && (
+        <SubscriptionSyncModal
+          onClose={() => setModal(null)}
+          onToast={mgr.showToast}
         />
       )}
 

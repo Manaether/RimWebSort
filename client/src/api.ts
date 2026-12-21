@@ -11,6 +11,7 @@ import type {
   BisectSession,
   BootstrapResponse,
   ColonyTogetherReport,
+  MultiplayerManifest,
   RefreshResponse,
   SteamUgcRequest,
   SteamUgcResponse,
@@ -18,6 +19,7 @@ import type {
   DeleteModRequest,
   SortOption,
   ExportFormat,
+  DependencyGraphResponse,
   DiagnosticsResult,
   ModGroupsByProfile,
   ModListEntry,
@@ -29,7 +31,14 @@ import type {
   SaveFileSummary,
   SortPreviewResult,
   UserRulesFile,
+  WorkshopBrowseResponse,
+  WorkshopDownloadResponse,
+  WorkshopItemStateResponse,
+  WorkshopSubscribedResponse,
+  WorkshopSyncResponse,
 } from './types';
+
+import { localMetrics } from './services/localMetrics';
 
 export class ApiError extends Error {
   constructor(message: string, readonly results: SteamUgcItemResult[] = []) {
@@ -37,7 +46,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export function request<T>(url: string, init?: RequestInit): Promise<T> {
+  return localMetrics.measure(url, () => requestJson<T>(url, init));
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
@@ -77,6 +90,12 @@ export const api = {
 
   diagnostics: (activeIds: string[]) =>
     request<DiagnosticsResult>('/api/diagnostics', {
+      method: 'POST',
+      body: JSON.stringify({ activeIds }),
+    }),
+
+  dependencyGraph: (activeIds: string[]) =>
+    request<DependencyGraphResponse>('/api/dependency-graph', {
       method: 'POST',
       body: JSON.stringify({ activeIds }),
     }),
@@ -191,6 +210,25 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  workshopBrowse: (search: string, page: number, signal?: AbortSignal) =>
+    request<WorkshopBrowseResponse>(
+      `/api/workshop/browse?search=${encodeURIComponent(search)}&page=${page}`,
+      { signal },
+    ),
+  workshopSubscribed: (signal?: AbortSignal) =>
+    request<WorkshopSubscribedResponse>('/api/workshop/subscribed', { signal }),
+  workshopItemState: (workshopIds: string[]) =>
+    request<WorkshopItemStateResponse>('/api/workshop/item-state', {
+      method: 'POST',
+      body: JSON.stringify({ workshopIds }),
+    }),
+  workshopDownload: (workshopIds: string[], highPriority?: boolean) =>
+    request<WorkshopDownloadResponse>('/api/workshop/download', {
+      method: 'POST',
+      body: JSON.stringify({ workshopIds, ...(highPriority !== undefined && { highPriority }) }),
+    }),
+  workshopSync: (signal?: AbortSignal) =>
+    request<WorkshopSyncResponse>('/api/workshop/sync', { signal }),
   launchGame: (token: string) => request<{ ok: boolean; mode: string }>('/api/actions/launch-game', {
     method: 'POST', body: JSON.stringify({ token }),
   }),
@@ -202,6 +240,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ activeIds }),
     }),
+  getMultiplayerManifest: (signal?: AbortSignal) =>
+    request<MultiplayerManifest>('/api/multiplayer/manifest', { signal }),
 
   getBisect: () => request<BisectSession | null>('/api/bisect'),
   startBisect: (activeIds: string[], pinnedIds: string[]) =>

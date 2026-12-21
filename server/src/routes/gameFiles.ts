@@ -9,6 +9,7 @@ import { listBackups, readModsConfig, restoreBackup, saveModsConfigWithBackup } 
 import { listSaveFiles, parseSaveFileMeta } from '../parsers/saveParser.js';
 import { parsePlayerLog } from '../engine/logAnalyzer.js';
 import { analyzeColonyTogether } from '../engine/colonyTogetherAnalyzer.js';
+import { buildMultiplayerManifest } from '../engine/multiplayerManifest.js';
 import type { ModsConfigData } from '../types.js';
 import { isWithinRoot } from '../services/paths.js';
 import { inspectLaunch } from '../services/launchCheck.js';
@@ -108,6 +109,23 @@ export function registerGameFilesRoutes(router: Router, { store, getState }: Rou
       launchArgs: settings.launchArgs,
     });
     res.json(result);
+  });
+
+  router.get('/multiplayer/manifest', (_req: Request, res: Response) => {
+    try {
+      const settings = store.getSettings();
+      const state = getState();
+      res.json(
+        buildMultiplayerManifest({
+          activeIds: readModsConfig(settings.configPath).activeMods,
+          catalogById: state.catalogById,
+          gameVersion: state.gameVersion.full || '',
+          configPath: settings.configPath,
+        })
+      );
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
   });
 
   const colonyTogetherSchema = z.object({

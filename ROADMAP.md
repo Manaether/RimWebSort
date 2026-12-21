@@ -84,7 +84,7 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 - [x] **04 · Pre-launch validation (S)** — Check the current draft for unsaved edits, missing dependencies, incompatibilities and critical errors before Run. Offer Save and launch, Launch saved configuration, Review issues or Cancel. A failed save must stop the launch. Preserve the bisect test workflow.
 - [ ] **05 · Conflict analyzer (L)** — Detect overlapping XML definitions, texture paths, assembly names and patch targets. Show the involved mods, files and likely load-order winner. Distinguish intentional overrides from likely errors, with evidence and dismissible warnings.
 - [x] **06 · Automatic library refresh (M)** — Watch mod folders for additions, changes and removals. Wait for downloads to settle, combine repeated events and retain unsaved edits and valid selections. Keep manual refresh available.
-- [ ] **07 · Dependency graph (M)** — Explore direct and transitive dependencies, reverse dependencies, missing requirements, incompatibilities and cycles. Filter by selected mod and open any node in the inspector. Use the same dependency resolver as sorting.
+- [x] **07 · Dependency graph (M)** — Explore direct and transitive dependencies, reverse dependencies, missing requirements, incompatibilities and cycles. Filter by selected mod and open any node in the inspector. Use the same dependency resolver as sorting. Group dependency families in multi-row circular bands with shared routing lanes. Repack visible tiers from the center and restore the wheel with Show all.
 - [x] **08 · Save compatibility checker (M)** — Compare a save's ordered mod IDs with the draft and installed library. Show matching, added, removed, reordered and missing mods. Offer restore order, find missing mods and compare without editing the save. Flag unknown versions explicitly.
 
 ## P2 · Mod list management
@@ -124,13 +124,13 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 
 ## P3 · Steam integration
 
-- [ ] **19 · Workshop browser (L)** — Search, filter, preview and subscribe from RimWebSort. Show installed and subscribed state with a link to the original page.
+- [x] **19 · Workshop browser (L)** — Search, filter, preview and subscribe from RimWebSort. Show installed and subscribed state with a link to the original page. Implemented via SSR browse-page parsing with client-side sorting within the current page (Steam ignores `browsesort`); subscribed state read through a new `list-subscribed` helper action. Filtering across pages deferred to #23 metadata caching.
 - [ ] **20 · Collection import (M)** — Accept a Steam collection URL, preview its contents, deduplicate IDs and subscribe only to selected missing items.
-- [ ] **21 · Download manager (M)** — Separate subscription confirmation from installation completion. Track queued, downloading, failed and installed items. Show progress when available and retry failures selectively.
+- [x] **21 · Download manager (M)** — Separate subscription confirmation from installation completion. Track queued, downloading, failed and installed items. Show progress when available and retry failures selectively.
 - [ ] **22 · SteamCMD support (L)** — Add an optional download and update backend with setup checks, progress, failure reporting and a separate install location.
 - [ ] **23 · Workshop metadata (M)** — Cache available ratings, subscriber counts, update dates, file sizes and changelogs. Display data age and handle unavailable entries.
 - [ ] **24 · Alternative mod finder (M)** — Extend replacement hints with maintained forks and compatible alternatives. Explain matches, preview dependency changes and require confirmation before replacing anything.
-- [ ] **25 · Subscription synchronization (M)** — Compare Steam subscriptions with installed Workshop folders. Separate pending downloads, unsubscribed leftovers and missing files. Preview reconciliation.
+- [x] **25 · Subscription synchronization (M)** — Compare Steam subscriptions with installed Workshop folders. Separate pending downloads, unsubscribed leftovers and missing files. Preview reconciliation. `GET /api/workshop/sync` classifies every numeric-ID folder against `list-subscribed`, enriches entries with catalog names, and the sync modal previews counts per category with one-click download for pending items (leftover cleanup stays manual and explicit).
 - [ ] **26 · Independent database updates (M)** — Fetch community rules, Steam metadata and replacement databases without requiring RimSort. Validate downloads, show freshness and retain a working offline copy.
 
 ## P4 · Performance and textures
@@ -171,10 +171,10 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 
 - [ ] **45 · Mod update quarantine (P1, L)** — Keep a known working local version while Steam updates the Workshop source. Preview changes per colony, then accept, defer or revert selected updates. Requires 02, 03 and frozen copy management.
 - [ ] **46 · Startup performance profiler (P4, M)** — Compare measured launch phases across runs. Attribute time to individual mods only when timing evidence exists, show unattributed time and distinguish cold and warm starts. Reuse 36 and 38.
-- [ ] **47 · Multiplayer synchronization (P3, L)** — Compare two players’ ordered lists, versions and configuration hashes. Preview mismatches, missing content and proposed fixes before applying changes. Share a sanitized manifest without personal paths or raw settings. Build on 14 and the ColonyTogether analyzer.
+- [x] **47 · Multiplayer synchronization (P3, L)** — Compare two players’ ordered lists, versions and configuration hashes. Preview mismatches, missing content and proposed fixes before applying changes. Share a sanitized manifest without personal paths or raw settings. Build on 14 and the ColonyTogether analyzer.
 - [ ] **48 · Smart troubleshooting assistant (P1, L)** — Implement workflow A as a guided investigation. Rank suspects from new errors, recent updates and load order changes. Link evidence and offer a reversible bisect or rollback. Requires 02, 03 and 36–39.
 - [x] **49 · Portable modpacks (P2, M)** — Export an ordered pack with Workshop IDs, dependencies, version hints, rules and optional portable settings. Preview import on another machine and report unavailable local mods before applying. Extend 12, 13 and 14.
-- [ ] **50 · Dashboard (P2, M)** — Summarize library health, pending updates, conflicts, storage costs and optimization opportunities. Link each count to its filtered list or tool and label unknown or stale data. Reuse 02, 05, 31 and 33.
+- [x] **50 · Dashboard (P2, M)** — Summarize library health, pending updates, conflicts, storage costs and optimization opportunities. Link each count to its filtered list or tool and label unknown or stale data. Reuse 02, 05, 31 and 33. (v1: dashboard modal on top of diagnostics, update tracker and catalog data; the texture/storage engines from 05, 31 and 33 stay open.)
 
 ## Combined workflows
 

@@ -244,3 +244,97 @@ img.mod-preview-img {
   border: 2px solid transparent;
   background-clip: content-box;
 }
+
+/* Dependency graph canvas */
+.graph-canvas {
+  min-height: 280px;
+  border-color: var(--border-subtle);
+  background: var(--bg-canvas);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.graph-legend {
+  max-width: calc(100% - 150px);
+  flex-wrap: wrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.graph-canvas svg {
+  display: block;
+}
+
+.graph-controls {
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.graph-zoom-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--text-secondary);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.graph-zoom-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.graph-zoom-label {
+  min-width: 38px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dependency graph node info popup */
+.graph-node-popup {
+  cursor: pointer;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  animation: graph-popup-in 120ms ease-out;
+}
+
+@keyframes graph-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.graph-popup-item {
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.graph-popup-item:not(:disabled):hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.graph-popup-inspect {
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.graph-popup-inspect:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}

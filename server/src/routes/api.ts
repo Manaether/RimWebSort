@@ -11,6 +11,7 @@ import { registerActionsRoutes } from './actions.js';
 import { registerRemovalRoutes } from './removal.js';
 import { registerProfileRoutes } from './profiles.js';
 import { registerPortablePackRoutes } from './portablePacks.js';
+import { registerWorkshopRoutes } from './workshop.js';
 
 export function createApiRouter(store: DataStore): Router {
   const router = Router();
@@ -25,5 +26,6 @@ export function createApiRouter(store: DataStore): Router {
   registerProfileRoutes(router, context);
   registerPortablePackRoutes(router, context);
   registerTextureRoutes(router, context);
+  registerWorkshopRoutes(router, context);
   return router;
 }
