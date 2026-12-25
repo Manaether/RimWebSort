@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useReport } from '../../hooks/useReport';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,28 +13,17 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../../api';
+import { localMetrics } from '../../services/localMetrics';
 import type {
   ColonyTogetherModAssessment,
-  ColonyTogetherReport,
   ColonyTogetherRiskLevel,
-  ModRecord,
-  MultiplayerManifest,
 } from '../../types';
-import {
-  buildMultiplayerSyncPlan,
-  parseMultiplayerManifest,
-  type MultiplayerSyncPlan,
-} from '../../utils/multiplayerSync';
+import { PlayerSyncPanel, type PlayerSyncProps } from './PlayerSyncPanel';
 import { ModalShell } from './ModalShell';
 
-interface MultiplayerModalProps {
-  activeIds: string[];
-  catalogById: Record<string, ModRecord>;
+interface MultiplayerModalProps extends PlayerSyncProps {
   onInspect: (idLower: string) => void;
-  onEnableMods: (ids: string[]) => void;
   onDisableMods: (ids: string[]) => void;
-  onApplyOrder: (ids: string[]) => void;
-  onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
   onClose: () => void;
 }
 
@@ -88,9 +78,11 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   onToast,
   onClose,
 }) => {
-  const [report, setReport] = useState<ColonyTogetherReport | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const loadAudit = useCallback(
+    (signal: AbortSignal) => api.getColonyTogetherReport(activeIds, signal),
+    [activeIds]
+  );
+  const { report, loading, error, reload: loadReport } = useReport(loadAudit);
   const [copyingWorkshop, setCopyingWorkshop] = useState(false);
 
   const [tab, setTab] = useState<MultiplayerTab>('audit');
@@ -117,92 +109,6 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   );
 
   const [settingsSearch, setSettingsSearch] = useState('');
-
-  const [ownManifest, setOwnManifest] = useState<MultiplayerManifest | null>(null);
-  const [ownManifestLoading, setOwnManifestLoading] = useState(false);
-  const [ownManifestError, setOwnManifestError] = useState<string | null>(null);
-  const [partnerText, setPartnerText] = useState('');
-  const [partnerError, setPartnerError] = useState<string | null>(null);
-  const [syncPlan, setSyncPlan] = useState<MultiplayerSyncPlan | null>(null);
-
-  const loadOwnManifest = useCallback(async () => {
-    setOwnManifestLoading(true);
-    setOwnManifestError(null);
-    try {
-      setOwnManifest(await api.getMultiplayerManifest());
-    } catch (err) {
-      setOwnManifestError((err as Error).message);
-    } finally {
-      setOwnManifestLoading(false);
-    }
-  }, []);
-
-  const runSyncCompare = useCallback(async () => {
-    const parsed = parseMultiplayerManifest(partnerText);
-    if (parsed.error || !parsed.manifest) {
-      setPartnerError(parsed.error ?? 'Unknown parse error.');
-      setSyncPlan(null);
-      return;
-    }
-    setPartnerError(null);
-    let manifestForCompare = ownManifest;
-    if (!manifestForCompare) {
-      try {
-        const fresh = await api.getMultiplayerManifest();
-        setOwnManifest(fresh);
-        manifestForCompare = fresh;
-      } catch {
-        // Settings/game-version comparison falls back to "unknown" without it.
-      }
-    }
-    setSyncPlan(
-      buildMultiplayerSyncPlan({
-        manifest: parsed.manifest,
-        ownManifest: manifestForCompare ?? undefined,
-        ownActiveIds: activeIds,
-        catalogById,
-      })
-    );
-  }, [partnerText, ownManifest, activeIds, catalogById]);
-
-  const loadReport = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await api.getColonyTogetherReport(activeIds);
-      setReport(next);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeIds]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    api
-      .getColonyTogetherReport(activeIds)
-      .then((next) => {
-        if (!cancelled) setReport(next);
-      })
-      .catch((err) => {
-        if (!cancelled) setError((err as Error).message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeIds]);
-
-  useEffect(() => {
-    if (tab === 'sync' && !ownManifest && !ownManifestLoading) {
-      void loadOwnManifest();
-    }
-  }, [tab, ownManifest, ownManifestLoading, loadOwnManifest]);
 
   const activeSet = useMemo(
     () => new Set(activeIds.map((id) => id.toLowerCase())),
@@ -362,23 +268,32 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     return items;
   }, [report]);
 
+  const tabs: [MultiplayerTab, string][] = report?.available ? [
+    ['audit', `Modpack Audit (${assessmentsList.length})`],
+    ['problems', `Runtime Problems (${report.problems.length})`],
+    ['scan', `Static Scan (${report.totals.modsWithScanFindings})`],
+    ['settings', `Self-Changing Settings (${report.selfChangingSettings.length})`],
+  ] : [['audit', 'Modpack Audit']];
+  tabs.push(['sync', 'Player Sync']);
+  const selectedTab = report?.available || tab === 'sync' ? tab : 'audit';
+
   return (
     <ModalShell
-      title="ColonyTogether Multiplayer Audit"
-      subtitle="Network evidence, static C# compatibility scan, and self-changing mod settings"
+      title="Multiplayer"
+      subtitle="ColonyTogether diagnostics and player load order comparison"
       maxWidth="max-w-5xl"
       onClose={onClose}
       footer={
         <>
           <button
             type="button"
-            onClick={() => void loadReport()}
+            onClick={loadReport}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs border cursor-pointer disabled:opacity-50"
             style={{ borderColor: 'var(--border-strong)' }}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Reload
+            Reload audit
           </button>
           <button
             type="button"
@@ -553,13 +468,43 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           )}
         </div>
 
-        {loading && !report && (
+        <div className="flex flex-wrap border-b gap-1" style={{ borderColor: 'var(--border-subtle)' }}>
+          {tabs.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                if (id === 'sync' && tab !== 'sync') localMetrics.record('playerSync');
+                setTab(id);
+              }}
+              aria-pressed={selectedTab === id}
+              className="px-3 py-2 text-xs font-medium border-b-2 cursor-pointer btn-transition"
+              style={{
+                borderColor: selectedTab === id ? 'var(--accent)' : 'transparent',
+                color: selectedTab === id ? 'var(--text-primary)' : 'var(--text-muted)',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <PlayerSyncPanel
+          visible={tab === 'sync'}
+          activeIds={activeIds}
+          catalogById={catalogById}
+          onEnableMods={onEnableMods}
+          onApplyOrder={onApplyOrder}
+          onToast={onToast}
+        />
+
+        {tab !== 'sync' && loading && !report && (
           <div className="p-8 text-center" style={{ color: 'var(--text-secondary)' }}>
             Analyzing ColonyTogether diagnostic files...
           </div>
         )}
 
-        {error && (
+        {tab !== 'sync' && error && (
           <div
             className="rounded-md border p-3"
             style={{
@@ -572,7 +517,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           </div>
         )}
 
-        {report && !report.available && (
+        {tab !== 'sync' && report && !report.available && (
           <div
             className="rounded-lg border p-6 text-center space-y-2"
             style={{
@@ -602,7 +547,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           </div>
         )}
 
-        {report && report.available && (
+        {tab !== 'sync' && report?.available && (
           <>
             {/* Summary Stat Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
@@ -658,46 +603,6 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 color="var(--text-primary)"
                 bg="var(--bg-elevated)"
               />
-            </div>
-
-            {/* Tabs */}
-            <div
-              className="flex flex-wrap border-b gap-1"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              {(
-                [
-                  ['audit', `Modpack Audit (${assessmentsList.length})`],
-                  ['problems', `Runtime Problems (${report.problems.length})`],
-                  [
-                    'scan',
-                    `Static Scan (${report.totals.modsWithScanFindings})`,
-                  ],
-                  [
-                    'settings',
-                    `Self-Changing Settings (${report.selfChangingSettings.length})`,
-                  ],
-                  ['sync', 'Player Sync'],
-                ] as Array<[MultiplayerTab, string]>
-              ).map(([id, label]) => {
-                const active = tab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setTab(id)}
-                    className="px-3 py-2 text-xs font-medium border-b-2 cursor-pointer btn-transition"
-                    style={{
-                      borderColor: active ? 'var(--accent)' : 'transparent',
-                      color: active
-                        ? 'var(--text-primary)'
-                        : 'var(--text-muted)',
-                    }}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
             </div>
 
             {/* Tab 1: Modpack Audit */}
@@ -1229,250 +1134,6 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               </div>
             )}
 
-            {/* Tab 5: Player Sync */}
-            {tab === 'sync' && (
-              <div className="space-y-3">
-                <div
-                  className="rounded-md border p-3 space-y-2"
-                  style={{
-                    backgroundColor: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">Your manifest</span>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void loadOwnManifest()}
-                        disabled={ownManifestLoading}
-                        className="px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer btn-transition"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        {ownManifestLoading ? 'Loading…' : 'Refresh'}
-                      </button>
-                      {ownManifest && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void navigator.clipboard
-                                .writeText(JSON.stringify(ownManifest, null, 2))
-                                .then(() => onToast('success', 'Manifest copied to clipboard.'))
-                                .catch(() => onToast('error', 'Clipboard copy failed.'));
-                            }}
-                            className="px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer btn-transition"
-                            style={{ backgroundColor: 'var(--info-bg)', color: 'var(--info)' }}
-                          >
-                            Copy
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const blob = new Blob(
-                                [JSON.stringify(ownManifest, null, 2)],
-                                { type: 'application/json' }
-                              );
-                              const url = URL.createObjectURL(blob);
-                              const a = document.createElement('a');
-                              a.href = url;
-                              a.download = 'rimwebsort-manifest.json';
-                              a.click();
-                              URL.revokeObjectURL(url);
-                            }}
-                            className="px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer btn-transition"
-                            style={{ backgroundColor: 'var(--success-bg)', color: 'var(--success)' }}
-                          >
-                            Download
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  {ownManifestError ? (
-                    <div className="text-[11px]" style={{ color: 'var(--danger)' }}>
-                      {ownManifestError}
-                    </div>
-                  ) : ownManifest ? (
-                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                      {ownManifest.mods.length} active mod(s)
-                      {ownManifest.gameVersion ? ` · game ${ownManifest.gameVersion}` : ''}
-                      {ownManifest.settingsHash
-                        ? ` · settings hash ${ownManifest.settingsHash} (${ownManifest.settingsFileCount} file(s))`
-                        : ' · settings unavailable'}
-                    </div>
-                  ) : (
-                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      No manifest loaded yet.
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  className="rounded-md border p-3 space-y-2"
-                  style={{
-                    backgroundColor: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <span className="text-sm font-semibold">Partner manifest</span>
-                  <textarea
-                    value={partnerText}
-                    onChange={(e) => setPartnerText(e.target.value)}
-                    rows={5}
-                    placeholder="Paste the partner's rimwebsort-manifest JSON here…"
-                    className="w-full p-2 rounded border outline-none font-mono text-[11px] resize-y"
-                    style={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-primary)',
-                    }}
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void runSyncCompare()}
-                      disabled={!partnerText.trim()}
-                      className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer btn-transition disabled:opacity-50"
-                      style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-                    >
-                      Compare with partner
-                    </button>
-                    {partnerError && (
-                      <span className="text-[11px]" style={{ color: 'var(--danger)' }}>
-                        {partnerError}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {syncPlan && (
-                  <div
-                    className="rounded-md border p-3 space-y-2.5"
-                    style={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                    }}
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-semibold">
-                        Sync preview — {syncPlan.partner.playerLabel || 'Partner'}
-                      </span>
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px]"
-                        style={{
-                          backgroundColor:
-                            syncPlan.settingsComparison === 'match'
-                              ? 'var(--success-bg)'
-                              : syncPlan.settingsComparison === 'mismatch'
-                                ? 'var(--warning-bg)'
-                                : 'var(--bg-surface)',
-                          color:
-                            syncPlan.settingsComparison === 'match'
-                              ? 'var(--success)'
-                              : syncPlan.settingsComparison === 'mismatch'
-                                ? 'var(--warning)'
-                                : 'var(--text-muted)',
-                        }}
-                      >
-                        Settings: {syncPlan.settingsComparison}
-                      </span>
-                      {syncPlan.gameVersionMismatch && (
-                        <span
-                          className="px-1.5 py-0.5 rounded text-[10px]"
-                          style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
-                        >
-                          Game version mismatch
-                        </span>
-                      )}
-                    </div>
-
-                    <div
-                      className="text-[11px] tabular-nums"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      +{syncPlan.comparison.counts.added} to enable · −
-                      {syncPlan.comparison.counts.removed} only on your side ·{' '}
-                      {syncPlan.comparison.counts.reordered} reordered ·{' '}
-                      {syncPlan.comparison.counts.updated} version change(s)
-                    </div>
-
-                    {syncPlan.missingContent.length > 0 && (
-                      <div
-                        className="rounded p-2 text-[11px] space-y-1"
-                        style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
-                      >
-                        <div className="font-medium">
-                          Not in your mod library — ask the partner for these:
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {syncPlan.missingContent.map((mod) => (
-                            <span
-                              key={mod.id}
-                              className="px-1.5 py-0.5 rounded bg-[rgba(0,0,0,0.15)] font-mono"
-                            >
-                              {mod.name}
-                              {mod.workshopId ? ` (${mod.workshopId})` : ''}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-1.5">
-                      {syncPlan.enableCandidates.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onEnableMods(syncPlan.enableCandidates.map((mod) => mod.id));
-                            onToast(
-                              'success',
-                              `Enabled ${syncPlan.enableCandidates.length} mod(s) from partner list.`
-                            );
-                          }}
-                          className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer btn-transition"
-                          style={{ backgroundColor: 'var(--success-bg)', color: 'var(--success)' }}
-                        >
-                          Enable {syncPlan.enableCandidates.length} mod(s)
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onApplyOrder(syncPlan.orderToApply);
-                          onToast('success', 'Applied partner load order.');
-                        }}
-                        className="px-3 py-1.5 rounded text-xs font-medium cursor-pointer btn-transition"
-                        style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
-                      >
-                        Apply partner order
-                      </button>
-                    </div>
-
-                    {syncPlan.comparison.reordered.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                          Position changes (partner order applied to shared mods):
-                        </div>
-                        <div className="max-h-40 overflow-y-auto space-y-0.5">
-                          {syncPlan.comparison.reordered.slice(0, 20).map((item) => (
-                            <div key={item.id} className="text-[11px] flex items-center gap-1.5">
-                              <span>{item.name}</span>
-                              <span className="font-mono" style={{ color: 'var(--text-muted)' }}>
-                                #{item.baseIndex + 1} → #{item.targetIndex + 1}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
           </>
         )}
       </div>

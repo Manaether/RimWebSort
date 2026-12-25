@@ -64,6 +64,125 @@ function baseDbs(): RimSortDbs {
 }
 
 describe('sorter', () => {
+  it('records all declaration sources without double-counting prerequisite edges', () => {
+    const dbs = baseDbs();
+    dbs.communityRules.addon = { loadAfter: ['base'] };
+    dbs.rimSortUserRules.base = { loadBefore: ['addon'] };
+    dbs.steamByWorkshopId = {
+      '1': { workshopId: '1', packageIdLower: 'base', dependencies: [] },
+      '2': { workshopId: '2', dependencies: [{ workshopId: '1', name: 'Base', url: '' }] },
+    };
+    const result = sortLoadOrder({
+      activeIds: ['addon', 'base'],
+      catalogById: {
+        addon: mod('addon', 'Addon', {
+          workshopId: '2',
+          dependencies: [{ packageId: 'base', packageIdLower: 'base' }],
+          forceLoadAfter: ['base'],
+        }),
+        base: mod('base', 'Base', { workshopId: '1' }),
+      },
+      rimSortDbs: dbs,
+      userRules: { rules: { addon: { loadAfter: ['base', 'base', 'inactive'] } }, ignoredMods: [] },
+      tieBreaker: 'preserveOrder',
+    });
+    expect(result.sortedIds).toEqual(['base', 'addon']);
+    expect(result.ruleCount).toBe(1);
+    expect(result.cycles).toEqual([]);
+    expect(result.constraints!.map(rule => rule.source).sort()).toEqual(
+      ['aboutXml', 'aboutXml', 'community', 'local', 'rimSortDb', 'rimSortUser']
+    );
+    expect(result.constraints!.every(rule => rule.before === 'base' && rule.after === 'addon')).toBe(true);
+    expect(result.constraints!.filter(rule => rule.editable)).toEqual([
+      expect.objectContaining({ source: 'local', editable: { modId: 'addon', field: 'loadAfter', target: 'base' } }),
+    ]);
+    expect(result.moved.every(m => m.explanation?.includes('Base'))).toBe(true);
+  });
+
+  it('reports the actual closed loops without breaking downstream dependencies first', () => {
+    const result = sortLoadOrder({
+      activeIds: ['downstream', 'a', 'b', 'c'],
+      catalogById: {
+        downstream: mod('downstream', 'Downstream', { loadAfter: ['a'] }),
+        a: mod('a', 'A', { loadAfter: ['b', 'c'] }),
+        b: mod('b', 'B', { loadAfter: ['a'] }),
+        c: mod('c', 'C'),
+      },
+      rimSortDbs: baseDbs(),
+      userRules: { rules: { a: { loadBefore: ['c'] } }, ignoredMods: [] },
+      tieBreaker: 'preserveOrder',
+    });
+    expect(result.sortedIds.indexOf('downstream')).toBeGreaterThan(result.sortedIds.indexOf('a'));
+    expect(result.cycles).toEqual([['a', 'b', 'a'], ['a', 'c', 'a']]);
+    for (const loop of result.cycles) {
+      for (let i = 1; i < loop.length; i++) {
+        expect(result.constraints).toContainEqual(expect.objectContaining({ before: loop[i - 1], after: loop[i] }));
+      }
+    }
+    expect(result.constraints!.find(rule => rule.editable)?.editable).toEqual({
+      modId: 'a', field: 'loadBefore', target: 'c',
+    });
+    expect(result.moved.find(m => m.packageIdLower === 'a')?.explanation).toContain('cycle');
+  });
+
+  it('traces sourced tier rules and excludes suppressed pre-Core constraints', () => {
+    const core = 'ludeon.rimworld';
+    const harmony = 'brrainz.harmony';
+    const result = sortLoadOrder({
+      activeIds: [core, 'last', 'first', harmony],
+      catalogById: {
+        [core]: mod(core, 'Core', { source: 'official' }),
+        [harmony]: mod(harmony, 'Harmony', { loadAfter: [core] }),
+        first: mod('first', 'First'),
+        last: mod('last', 'Last'),
+      },
+      rimSortDbs: baseDbs(),
+      userRules: { rules: { first: { loadTop: true }, last: { loadBottom: true } }, ignoredMods: [] },
+      tieBreaker: 'preserveOrder',
+    });
+    expect(result.constraints).toContainEqual(expect.objectContaining({
+      source: 'builtin', before: harmony, after: core,
+    }));
+    expect(result.constraints).not.toContainEqual(expect.objectContaining({ before: core, after: harmony }));
+    expect(result.constraints).toContainEqual(expect.objectContaining({
+      before: 'first', after: core, editable: { modId: 'first', field: 'loadTop' },
+    }));
+    expect(result.constraints).toContainEqual(expect.objectContaining({
+      before: 'first', after: 'last', editable: { modId: 'last', field: 'loadBottom' },
+    }));
+  });
+
+  it('explains decisions when multiple mods were ready and distinguishes pinned shifts', () => {
+    const result = sortLoadOrder({
+      activeIds: ['z', 'p', 'a'],
+      catalogById: { z: mod('z', 'Zulu'), p: mod('p', 'Zulu Two'), a: mod('a', 'Alpha') },
+      pinnedIds: ['p'],
+      rimSortDbs: baseDbs(),
+      userRules: { rules: {}, ignoredMods: [] },
+      tieBreaker: 'alphabetical',
+    });
+    expect(result.sortedIds).toEqual(['a', 'p', 'z']);
+    expect(result.moved.every(m => m.explanation?.includes('alphabetical'))).toBe(true);
+    expect(result.moved.find(m => m.packageIdLower === 'z')?.explanation).toContain('Pinned');
+    expect(result.constraints).toEqual([]);
+  });
+
+  it('explains draft priority when skipping a blocked mod', () => {
+    const result = sortLoadOrder({
+      activeIds: ['addon', 'other', 'base'],
+      catalogById: {
+        addon: mod('addon', 'Addon', { dependencies: [{ packageId: 'base', packageIdLower: 'base' }] }),
+        other: mod('other', 'Other'),
+        base: mod('base', 'Base'),
+      },
+      rimSortDbs: baseDbs(),
+      userRules: { rules: {}, ignoredMods: [] },
+      tieBreaker: 'preserveOrder',
+    });
+    expect(result.sortedIds).toEqual(['other', 'base', 'addon']);
+    expect(result.moved[0].explanation).toMatch(/Dependency requirement.*original draft order/);
+  });
+
   it('places Harmony/Prepatcher before Core, DLCs in canonical order, respects loadAfter/Before, and puts RocketMan last', () => {
     const catalog: Record<string, ModRecord> = {
       'brrainz.harmony': mod('brrainz.harmony', 'Harmony'),

@@ -79,6 +79,26 @@ describe('parseMultiplayerManifest', () => {
 });
 
 describe('buildMultiplayerSyncPlan', () => {
+  it('only counts compatibility differences recorded on both sides', () => {
+    const withVersion = (version: string) => manifest({
+      mods: [{ ...manifest().mods[0], version }, manifest().mods[1]],
+    });
+    const input = {
+      manifest: withVersion('1.6'),
+      ownActiveIds: ['a.mod', 'b.mod'],
+      catalogById: {
+        ...catalog,
+        'b.mod': { ...catalog['b.mod'], mtimeMs: Date.parse('2027-01-01') },
+      },
+    };
+    const plan = buildMultiplayerSyncPlan({ ...input, ownManifest: withVersion('1.5') });
+    expect(plan.comparison.counts.updated).toBe(2);
+    expect(plan.compatibilityDifferences).toBe(1);
+    expect(buildMultiplayerSyncPlan(input).compatibilityDifferences).toBe(0);
+    expect(buildMultiplayerSyncPlan({ ...input, ownManifest: withVersion('1.6') })
+      .compatibilityDifferences).toBe(0);
+  });
+
   it('splits enable candidates from missing content and merges orders', () => {
     const partner = manifest({
       mods: [

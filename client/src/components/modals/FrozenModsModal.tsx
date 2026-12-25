@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { History, Snowflake } from 'lucide-react';
-import type { CopyInventory, FrozenComparison, FrozenCopyCheck, FrozenRevision, ModRecord } from '#shared';
+import type { CopyInventory, FrozenComparison, FrozenRevision, ModRecord } from '#shared';
+import { InstalledCopies } from './InstalledCopies';
 import { api } from '../../api';
 import { compareFrozenCopy, switchFrozenCopy } from '../../services/frozenMods';
 import { runBulkQueue, type BulkQueueItemStatus } from '../../utils/bulkOperations';
@@ -25,33 +26,6 @@ const statusLabels = { running: 'Copying…', done: 'Frozen', skipped: 'Stopped'
 
 function totalSize(items: { sizeBytes: number }[]) {
   return formatBytes(items.reduce((sum, item) => sum + item.sizeBytes, 0));
-}
-
-export function InstalledCopies({ check }: { check: FrozenCopyCheck }) {
-  const { candidates, available } = check;
-  if (!candidates.length) return <p>No installed copy found.</p>;
-  return (
-    <div className="space-y-1">
-      {available === 'ambiguous' && (
-        <p className="text-[var(--warning)]">Multiple copies share this package ID. RimWorld’s choice is unknown.</p>
-      )}
-      {available === 'other' && <p>The installed copy does not match the managed versions.</p>}
-      <details>
-        <summary className="cursor-pointer font-medium">Review installed folders ({candidates.length})</summary>
-        <ul className="mt-1 space-y-1 text-[var(--text-primary)]">
-          {candidates.map(copy => (
-            <li key={copy.path} className="rounded bg-[var(--bg-surface)] p-2">
-              <span className="font-semibold capitalize">{copy.source}</span>
-              {copy.workshopId && <> · Workshop ID {copy.workshopId}</>}
-              {copy.frozenAt && <> · Frozen {new Date(copy.frozenAt).toLocaleString()}</>}
-              {copy.source === 'local' && !copy.frozenAt && <> · Unmanaged</>}
-              <code className="block break-all select-all text-[var(--text-secondary)]">{copy.path}</code>
-            </li>
-          ))}
-        </ul>
-      </details>
-    </div>
-  );
 }
 
 function Inventory({ label, copy }: { label: string; copy: CopyInventory }) {

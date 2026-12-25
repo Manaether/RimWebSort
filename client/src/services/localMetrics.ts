@@ -1,25 +1,27 @@
 // The only keys allowed in local metrics. Never store request URLs, payloads,
 // error text, library content, or a history of individual events.
-export const TOOL_NAMES = {
+const TOOL_NAMES = {
+  conflicts: 'Conflict analyzer',
   issues: 'Diagnostics', graph: 'Dependency graph', sort: 'Sort preview',
   textures: 'Optimize textures', frozen: 'Frozen copies', save: 'Save configuration',
   launch: 'Launch review', profiles: 'Playthrough profiles', snapshots: 'Snapshots',
   modlists: 'Mod lists', packs: 'Mod packs', saves: 'Game saves', updates: 'Mod updates',
   categorize: 'Auto-tag mods', rules: 'Rules', logs: 'Game logs', multiplayer: 'Multiplayer',
-  workshop: 'Workshop browser', downloads: 'Download manager', sync: 'Subscription sync',
+  workshop: 'Workshop · Browse', downloads: 'Workshop · Downloads', sync: 'Workshop · Subscriptions',
   dashboard: 'Dashboard', bisect: 'Bisect', settings: 'Settings',
 };
 export type ToolId = keyof typeof TOOL_NAMES;
-export const ACTION_NAMES = {
+const ACTION_NAMES = {
   activateDrop: 'Drop into Active', deactivateDrop: 'Drop into Inactive',
-  reorderDrop: 'Reorder by dragging', run: 'Run game',
+  reorderDrop: 'Reorder by dragging', run: 'Run game', playerSync: 'Player Sync tab',
 };
-const USAGE = { ...TOOL_NAMES, ...ACTION_NAMES };
-type UsageId = keyof typeof USAGE;
+export const USAGE_NAMES = { ...TOOL_NAMES, ...ACTION_NAMES };
+type UsageId = keyof typeof USAGE_NAMES;
 
 // Group requests separately because one action can trigger several calls,
 // and automatic refreshes and polling also use the same API.
 export const OPERATION_NAMES = {
+  'content-conflicts': 'Scan content conflicts', storage: 'Analyze storage',
   bootstrap: 'Startup', refresh: 'Scan library', diagnostics: 'Diagnostics',
   'dependency-graph': 'Build dependency graph', sort: 'Sorting', 'mods-config': 'Save configuration',
   backups: 'Backups', modlists: 'Mod lists', saves: 'Game saves', 'user-rules': 'Rules',
@@ -54,7 +56,7 @@ function parse(raw: string | null): Metrics | null {
     const data = JSON.parse(raw);
     if (!count(data?.since) || data.since > Date.now()) return null;
     const result: Metrics = { since: data.since, uses: {}, requests: {} };
-    for (const id of keys(USAGE)) {
+    for (const id of keys(USAGE_NAMES)) {
       const value = data.uses?.[id];
       if (count(value)) result.uses[id] = value;
     }
@@ -70,9 +72,10 @@ function parse(raw: string | null): Metrics | null {
   }
 }
 
-function operation(url: string): Operation | undefined {
+function operation(url: string, method: string): Operation | undefined {
   if (!url.startsWith('/api/')) return;
   const path = url.slice(5).split('?')[0];
+  if (path === 'textures/job' && method === 'GET') return 'textures/progress';
   const group = path.split('/')[0];
   for (const key of [path, group]) {
     if (Object.hasOwn(OPERATION_NAMES, key)) return key as Operation;
@@ -95,6 +98,19 @@ export function createLocalMetrics(storage: () => Pick<Storage, 'getItem' | 'set
     } catch { publish(null, true); }
   }
   reload();
+
+  // A different tab may have cleared or updated the counters before its
+  // storage event arrives. Never restore cleared data from a stale snapshot.
+  function currentData() {
+    if (!snapshot.data) return null;
+    try {
+      const current = parse(storage().getItem(KEY));
+      if (current?.since === snapshot.data.since) return current;
+      generation++;
+      publish(current);
+    } catch { publish(null, true); }
+    return null;
+  }
 
   function write(data: Metrics | null) {
     try {
@@ -119,12 +135,13 @@ export function createLocalMetrics(storage: () => Pick<Storage, 'getItem' | 'set
       write(enabled ? { since: Date.now(), uses: {}, requests: {} } : null);
     },
     record(id: UsageId) {
-      const { data } = snapshot;
-      if (!data || !Object.hasOwn(USAGE, id)) return;
+      if (!Object.hasOwn(USAGE_NAMES, id)) return;
+      const data = currentData();
+      if (!data) return;
       write({ ...data, uses: { ...data.uses, [id]: (data.uses[id] ?? 0) + 1 } });
     },
-    async measure<T>(url: string, run: () => Promise<T>): Promise<T> {
-      const id = snapshot.data && operation(url);
+    async measure<T>(url: string, run: () => Promise<T>, method = 'GET'): Promise<T> {
+      const id = snapshot.data && operation(url, method);
       if (!id) return run();
       const epoch = generation;
       const start = performance.now();
@@ -139,8 +156,8 @@ export function createLocalMetrics(storage: () => Pick<Storage, 'getItem' | 'set
         failed = true;
         throw error;
       } finally {
-        const { data } = snapshot;
-        if (!cancelled && data && epoch === generation) {
+        const data = !cancelled && epoch === generation && currentData();
+        if (data) {
           const ms = Math.max(0, Math.round(performance.now() - start));
           const prev = data.requests[id] ?? { calls: 0, failed: 0, totalMs: 0, maxMs: 0 };
           const totals = {

@@ -4,6 +4,20 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Scan active mods for overlapping XML definitions, texture paths, assembly filenames and patch targets under Diagnostics → Conflict analyzer. Review file evidence, dismiss findings for the session and locate participants in the graph.
+
+- Inspect the reasons behind moves in Sort, filter constraints by source and preview resolving cycles by removing local rules. Apply reviewed changes explicitly and restore the previous local rules during the session. Ordering cycles have their own orange arrows in the dependency graph.
+
+- Reuse the rendered dependency graph during pan and zoom. Refresh visible nodes as the camera moves beyond the buffered area, then redraw at the final scale.
+
+- Load 22 tools on demand and keep Save available if a tool fails to load.
+
+- Add opt-in usage and reliability metrics under Library → Dashboard. View tool opens, action attempts, request failures and timings in this browser. Reset or clear the counts at any time.
+
+- Keep all active Workshop downloads under observation when starting a second batch. Show pending and failed requests separately and clear retry warnings after polling stops.
+
+- Include local incompatibility rules in the dependency graph and show closed cycle paths.
+
 - Show circular mod artwork on graph nodes once they are large enough, with fallback icons for missing previews. Reuse shared dependency paths in the overview and show directional links when hovering or selecting a mod.
 
 - Limit dependency graph labels and icons to the viewport, with a small buffer while panning. Mouse-wheel zoom updates once per animation frame.
@@ -12,17 +26,13 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 - Harden Workshop downloads and subscriptions found in review: download and status-poll requests split automatically at the 100-ID server limit, queued items that never start stay queued instead of freezing as failed, overflow items from a bulk download stay queued (not falsely "downloading"), and the Workshop browser's subscription badges drop ids unsubscribed on Steam instead of only growing. The dashboard cycle count now comes from the dependency graph and clicking it opens the graph; the broken-folders row opens the diagnostics drawer on the broken-folders tab.
 
-- Add a dashboard under Library → Dashboard: one summary of library health, pending updates from the update tracker, conflict counts, storage by source and optimization opportunities, with every figure linking to the matching filtered issue list or tool.
+- Add Library → Dashboard with library health, pending updates, conflicts and storage. Distinguish active duplicates from duplicate installs across the library, show unavailable checks and flag missing launch history. Update counts open the matching time range and category. Find texture optimization under Storage.
 
-- Add player sync under Multiplayer → Player Sync: export a sanitized manifest of the active load order (no personal paths or raw settings) with a settings fingerprint hash, compare it against a partner's pasted manifest, and preview mismatches — partner-only mods, missing content, load-order changes and settings/game-version differences — then enable partner mods or apply the partner order in one click.
+- Add Multiplayer → Player Sync, available even without ColonyTogether logs. Export the saved load order with a settings fingerprint and compare a partner’s manifest against the draft. Separate missing mods from those ready to enable, compare supported game versions and refresh failed manifest requests manually. Editing the input clears the previous preview.
 
 - Add a dependency graph under Diagnostics → Dependency graph: themed, resizable canvas view of dependencies, dependents and incompatibilities using the same resolver as sorting, drawn as a circular tech-tree wheel with tier bands and badges whose links route as clean non-crossing radial lines with rounded junctions that merge into shared lanes — overlapping siblings stack into a single crisp line (dependency backbone drawn bold), drag-to-pan and wheel/button zoom, focus on the current selection, name/ID search, ghost entries for missing dependencies and cycle detection; click any node for a detail popup (dependencies, dependents, incompatibilities, inspector link).
 
-- Add subscription sync under Library → Subscription sync: compare Steam subscriptions with Workshop folders, group mismatches into pending downloads, missing files and unsubscribed leftovers with catalog names, and start all pending downloads in one click.
-
-- Add a Workshop download manager under Library → Download manager: queue Workshop IDs, watch queued/downloading/failed/installed states with byte progress when available, retry failures selectively, and toggle high-priority downloads.
-
-- Add a Steam Workshop browser under Library → Browse Workshop: search and paginate the Workshop, preview cards with tags, ratings and links, client-side sorting within the current page, installed/subscribed badges, and one-click subscribe.
+- Open Workshop from the top bar to browse mods, compare subscriptions and manage downloads. Queue items directly from search results. The shared queue tracks names, progress and retries across tabs and while the dialog is closed. Steam updates only count as installed after the current copy finishes downloading.
 
 - State plainly in duplicate diagnostics that RimWorld loads only one copy of a duplicated package ID without reporting which, instead of naming an assumed winner.
 

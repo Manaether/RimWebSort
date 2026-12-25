@@ -19,9 +19,14 @@ import { tierLabel } from '../../utils/dependencyWheel';
 import { GraphCanvas } from './GraphCanvas';
 import { ModalShell } from './ModalShell';
 
+export type GraphEvidence = { type: 'cycle'; ids: string[] } | { type: 'conflict'; ids: string[]; key: string };
+
 interface DependencyGraphModalProps {
   activeIds: string[];
   focusIds: string[];
+  evidence?: GraphEvidence;
+  onExplain: (id?: string) => void;
+  onAnalyze: (id?: string) => void;
   onClose: () => void;
   onInspect: (id: string) => void;
 }
@@ -29,6 +34,9 @@ interface DependencyGraphModalProps {
 export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   activeIds,
   focusIds,
+  evidence,
+  onExplain,
+  onAnalyze,
   onClose,
   onInspect,
 }) => {
@@ -36,7 +44,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [query, setQuery] = useState('');
-  const [focusMode, setFocusMode] = useState(false);
+  const [focusMode, setFocusMode] = useState(Boolean(evidence));
   const [hidden, setHidden] = useState<Set<number>>(() => new Set());
   const toggleTier = (layer: number) => setHidden(prev => {
     const next = new Set(prev);
@@ -90,7 +98,8 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
 
   const normalizedQuery = query.trim().toLowerCase();
   const matches = useMemo(() => {
-    if (!normalizedQuery || !graph) return null;
+    if (!graph) return null;
+    if (!normalizedQuery) return evidence && focusMode ? new Set(focusIds) : null;
     const set = new Set<string>();
     for (const n of graph.nodes) {
       if (!visibleIds.has(n.id)) continue;
@@ -98,7 +107,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
       if (haystack.includes(normalizedQuery)) set.add(n.id);
     }
     return set;
-  }, [normalizedQuery, graph, visibleIds]);
+  }, [normalizedQuery, graph, visibleIds, evidence, focusMode, focusKey]);
 
   const visibleEdges = useMemo(() => {
     if (!graph) return [];
@@ -143,7 +152,21 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
 
       {!error && graph && (
         <>
-          <div className="flex shrink-0 items-center gap-2 pb-3">
+          {evidence && focusMode && (
+            <div className="mb-2 flex items-center gap-2 text-xs">
+              {evidence.type === 'cycle' ? (
+                <span className="font-medium text-[var(--warning)]">Sort cycle · orange arrows mean “must load before”</span>
+              ) : (
+                <span className="max-w-[50%] truncate font-medium text-[var(--accent)]" title={evidence.key}>
+                  Shared content · {evidence.key}
+                </span>
+              )}
+              <span className="truncate text-[var(--text-secondary)]" title={focusIds.join(' · ')}>
+                {focusIds.join(' · ')}
+              </span>
+            </div>
+          )}
+          <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -169,6 +192,12 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
                 Focus selection ({focusIds.length})
               </button>
             )}
+            <button type="button" className="tool-button outlined" onClick={() => onAnalyze()}>
+              Scan conflicts
+            </button>
+            <button type="button" className="tool-button outlined" onClick={() => onExplain()}>
+              Explain order
+            </button>
             <button
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}
@@ -230,6 +259,9 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
               hidden={hidden}
               onRevealTier={toggleTier}
               matches={matches}
+              sortCycle={evidence?.type === 'cycle' && focusMode ? evidence.ids : undefined}
+              onExplain={onExplain}
+              onAnalyze={onAnalyze}
               onInspect={onInspect}
               onClose={onClose}
             />

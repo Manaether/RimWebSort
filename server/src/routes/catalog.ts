@@ -7,12 +7,13 @@ import { getActiveProfileId } from '../services/profiles.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_ROOT } from '../config.js';
-import { SORT_OPTIONS, type BootstrapResponse, type RefreshResponse } from '#shared';
+import { SORT_OPTIONS, withoutLocalSortRules, type BootstrapResponse, type RefreshResponse } from '#shared';
 import { resolvePreviewPath } from '../parsers/aboutParser.js';
 import { readModsConfig } from '../parsers/modsConfigParser.js';
 import { runDiagnostics } from '../engine/diagnostics.js';
 import { buildDependencyGraph } from '../engine/dependencyGraph.js';
 import { sortLoadOrder } from '../engine/sorter.js';
+import { analyzeContentConflicts } from '../engine/contentConflicts.js';
 import { reconcileModHistory } from '../engine/updateTracker.js';
 
 export function registerCatalogRoutes(router: Router, { store, getState, rebuildCache, invalidateCache }: RouteContext) {
@@ -175,12 +176,45 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
     res.json(graph);
   });
 
+  router.post('/content-conflicts', async (req: Request, res: Response) => {
+    const data = parseBody(activeIdsSchema.pick({ activeIds: true }), req.body, res);
+    if (!data) return;
+    const state = getState();
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    try {
+      const report = await analyzeContentConflicts({
+        activeIds: data.activeIds,
+        catalogById: state.catalogById,
+        gameVersion: state.gameVersion.majorMinor,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) res.json(report);
+    } catch {
+      if (!controller.signal.aborted) res.status(500).json({ error: 'Could not scan active mod content.' });
+    }
+  });
+
+  const sortSchema = activeIdsSchema.extend({
+    disabledRules: z.array(z.union([
+      z.object({ modId: z.string(), field: z.enum(['loadAfter', 'loadBefore']), target: z.string() }).strict(),
+      z.object({ modId: z.string(), field: z.enum(['loadTop', 'loadBottom']) }).strict(),
+    ])).optional(),
+  });
+
   router.post('/sort/preview', (req: Request, res: Response) => {
-    const data = parseBody(activeIdsSchema, req.body, res);
+    const data = parseBody(sortSchema, req.body, res);
     if (!data) return;
     const settings = store.getSettings();
     const state = getState();
-    const userRules = store.getUserRules();
+    const originalRules = store.getUserRules();
+    let userRules;
+    try {
+      userRules = withoutLocalSortRules(originalRules, data.disabledRules ?? []);
+    } catch {
+      res.status(409).json({ error: 'One or more local rules changed. Reopen Sort and review again.' });
+      return;
+    }
     const pinnedIds =
       data.pinnedIds ??
       Object.entries(store.getModMeta())
@@ -199,7 +233,7 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
       catalogById: state.catalogById,
       gameMajorMinor: state.gameVersion.majorMinor,
       rimSortDbs: state.rimSortDbs,
-      userRules,
+      userRules: originalRules,
     });
     const afterDiag = runDiagnostics({
       activeIds: result.sortedIds,

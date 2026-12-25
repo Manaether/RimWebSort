@@ -18,6 +18,7 @@ export interface MultiplayerSyncPlan {
   orderToApply: string[];
   settingsComparison: SettingsComparison;
   gameVersionMismatch: boolean;
+  compatibilityDifferences: number;
 }
 
 export function parseMultiplayerManifest(text: string): {
@@ -107,13 +108,12 @@ export function buildMultiplayerSyncPlan({
   catalogById: Record<string, ModRecord>;
 }): MultiplayerSyncPlan {
   const ownActiveLower = new Set(ownActiveIds.map((id) => id.toLowerCase()));
-  const partnerIds = manifest.mods.map((mod) => mod.id);
   const enableCandidates: MultiplayerManifestMod[] = [];
   const missingContent: MultiplayerManifestMod[] = [];
   const orderToApply: string[] = [];
   const seenOrder = new Set<string>();
   for (const mod of manifest.mods) {
-    const known = Boolean(catalogById[mod.id]);
+    const known = Object.hasOwn(catalogById, mod.id);
     if (!known) {
       missingContent.push(mod);
       continue;
@@ -132,20 +132,26 @@ export function buildMultiplayerSyncPlan({
   }
   const partnerGv = manifest.gameVersion?.trim() || '';
   const ownGv = ownManifest?.gameVersion?.trim() || '';
+  const comparison = compareModLists({
+    base: {
+      id: 'draft',
+      name: 'Your current list',
+      kind: 'draft',
+      activeMods: ownActiveIds,
+      modVersions: ownManifest && manifestToComparable(ownManifest).modVersions,
+      ...(ownGv ? { gameVersion: ownGv } : {}),
+    },
+    target: manifestToComparable(manifest),
+    catalogById,
+  });
   return {
     partner: manifest,
-    // base = own draft, target = partner: "added" = what the partner has that you lack.
-    comparison: compareModLists({
-      base: {
-        id: 'draft',
-        name: 'Your current list',
-        kind: 'draft',
-        activeMods: ownActiveIds,
-        ...(ownGv ? { gameVersion: ownGv } : {}),
-      },
-      target: manifestToComparable(manifest),
-      catalogById,
-    }),
+    comparison,
+    // The manifest records supported game versions. File timestamps alone
+    // provide no evidence that players have different compatibility hints.
+    compatibilityDifferences: comparison.updated.filter(
+      item => item.versionCertainty === 'version_changed'
+    ).length,
     enableCandidates,
     missingContent,
     orderToApply,

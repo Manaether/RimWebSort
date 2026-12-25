@@ -20,5 +20,9 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, 'dist/client'),
     emptyOutDir: true,
+    // Keep the React runtime cacheable across releases that only change app code.
+    rollupOptions: {
+      output: { manualChunks: { react: ['react', 'react-dom/client'] } },
+    },
   },
 });

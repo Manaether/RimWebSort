@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ACTION_NAMES, localMetrics, OPERATION_NAMES, TOOL_NAMES } from '../services/localMetrics';
+import { localMetrics, OPERATION_NAMES, USAGE_NAMES } from '../services/localMetrics';
 
 const button = 'rounded-md border border-[var(--border-subtle)] px-2 py-1 text-xs hover:bg-[var(--bg-hover)]';
 
@@ -7,8 +7,8 @@ export function LocalMetrics() {
   const { data, unavailable } = useSyncExternalStore(
     localMetrics.subscribe, localMetrics.getSnapshot, localMetrics.getSnapshot,
   );
-  const usage = Object.entries({ ...TOOL_NAMES, ...ACTION_NAMES }).map(([id, name]) => ({
-    name, count: data?.uses[id as keyof typeof data.uses] ?? 0,
+  const usage = Object.entries(USAGE_NAMES).map(([id, name]) => ({
+    name, count: data?.uses[id as keyof typeof USAGE_NAMES] ?? 0,
   })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const requests = Object.entries(data?.requests ?? {})
     .sort(([, a], [, b]) => b.failed - a.failed || b.maxMs - a.maxMs);

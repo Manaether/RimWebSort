@@ -20,6 +20,7 @@ ITEM_STATE_INSTALLED = 4
 ITEM_STATE_NEEDS_UPDATE = 8
 ITEM_STATE_DOWNLOADING = 16
 ITEM_STATE_DOWNLOAD_PENDING = 32
+BUSY_FLAGS = ITEM_STATE_DOWNLOADING | ITEM_STATE_DOWNLOAD_PENDING
 
 # Per-item observation slice for the download trigger; the global --timeout
 # still caps the whole action so the Node exec timeout is never exceeded.
@@ -94,7 +95,7 @@ def item_state_snapshot(lib, ugc, ws_id: str) -> dict:
     """Build the emit-ready state record for one Workshop item."""
     state = read_item_state(lib, ugc, int(ws_id))
     downloaded, total = read_download_info(lib, ugc, int(ws_id))
-    busy = bool(state & (ITEM_STATE_DOWNLOADING | ITEM_STATE_DOWNLOAD_PENDING))
+    busy = bool(state & BUSY_FLAGS)
     return {
         "workshopId": ws_id,
         "state": state,
@@ -107,12 +108,17 @@ def item_state_snapshot(lib, ugc, ws_id: str) -> dict:
     }
 
 
+def download_complete(state: int) -> bool:
+    """Installed can also refer to the old copy while Steam fetches an update."""
+    return bool(state & ITEM_STATE_INSTALLED) and not (state & (BUSY_FLAGS | ITEM_STATE_NEEDS_UPDATE))
+
+
 def wait_for_download(lib, ugc, ws_id: str, timeout: float) -> str:
     """Poll GetItemState after DownloadItem() started; 'installed'|'failed'|'pending'.
 
     DownloadItem() returns no API-call handle, so completion is observed via the
     Downloading/DownloadPending flags clearing. A busy->idle transition without
-    the Installed flag means Steam gave up on the download.
+    a current installation means Steam gave up on the download.
     """
     run_callbacks = lib.SteamAPI_RunCallbacks
     run_callbacks.argtypes = []
@@ -122,13 +128,12 @@ def wait_for_download(lib, ugc, ws_id: str, timeout: float) -> str:
     while time.monotonic() < deadline:
         run_callbacks()
         state = read_item_state(lib, ugc, int(ws_id))
-        busy = bool(state & (ITEM_STATE_DOWNLOADING | ITEM_STATE_DOWNLOAD_PENDING))
-        if busy:
+        if state & BUSY_FLAGS:
             busy_seen = True
-        elif busy_seen:
-            return "installed" if state & ITEM_STATE_INSTALLED else "failed"
-        elif state & ITEM_STATE_INSTALLED:
+        elif download_complete(state):
             return "installed"
+        elif busy_seen:
+            return "failed"
         time.sleep(0.1)
     return "pending"
 
@@ -148,8 +153,7 @@ def trigger_download(lib, ugc, ws_id: str, timeout: float, high_priority: bool =
         # false means the request did not start (rejected or unavailable); the
         # item may coincidentally already be installed, so verify via state.
         state = read_item_state(lib, ugc, int(ws_id))
-        busy = bool(state & (ITEM_STATE_DOWNLOADING | ITEM_STATE_DOWNLOAD_PENDING))
-        status = "installed" if (state & ITEM_STATE_INSTALLED) and not busy else "failed"
+        status = "installed" if download_complete(state) else "failed"
     else:
         outcome = wait_for_download(lib, ugc, ws_id, min(timeout, DOWNLOAD_WAIT_SECONDS))
         status = {"installed": "installed", "failed": "failed"}.get(outcome, "downloading")

@@ -10,7 +10,6 @@ import {
   routeRadialEdges,
   routeSvgPath,
   selectFocusSubgraph,
-  smoothSvgPath,
   zoomAtPoint,
   clampScale,
 } from './dependencyGraphView';
@@ -512,26 +511,6 @@ describe('routeRadialEdges', () => {
     const empty = routeFixture([], new Map(), new Map());
     expect(empty.routes.size).toBe(0);
     expect(empty.tree.size).toBe(0);
-  });
-});
-
-describe('smoothSvgPath', () => {
-  it('returns an empty string for no points', () => {
-    expect(smoothSvgPath([])).toBe('');
-  });
-
-  it('emits a move for a single point', () => {
-    expect(smoothSvgPath([{ x: 1.234, y: 2 }])).toBe('M 1.23 2');
-  });
-
-  it('emits one cubic segment per point pair with rounded coordinates', () => {
-    const d = smoothSvgPath([
-      { x: 0, y: 0 },
-      { x: 100, y: 0 },
-    ]);
-    expect(d.startsWith('M 0 0')).toBe(true);
-    expect(d.match(/ C /g)).toHaveLength(1);
-    expect(d).not.toMatch(/\d\.\d{3}/); // no unrounded third decimals
   });
 });
 

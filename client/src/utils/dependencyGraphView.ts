@@ -322,29 +322,6 @@ export function routeRadialEdges(
   return { routes, tree, overview };
 }
 
-/**
- * Smooth SVG path through points using Catmull-Rom converted to cubic Bézier
- * segments (endpoints duplicated). Coordinates rounded to 2 decimals so path
- * strings stay small.
- */
-export function smoothSvgPath(points: GraphNodePosition[]): string {
-  if (points.length === 0) return '';
-  if (points.length === 1) return `M ${r2(points[0].x)} ${r2(points[0].y)}`;
-  let d = `M ${r2(points[0].x)} ${r2(points[0].y)}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i - 1] ?? points[i];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[i + 2] ?? points[i + 1];
-    const c1x = p1.x + (p2.x - p0.x) / 6;
-    const c1y = p1.y + (p2.y - p0.y) / 6;
-    const c2x = p2.x - (p3.x - p1.x) / 6;
-    const c2y = p2.y - (p3.y - p1.y) / 6;
-    d += ` C ${r2(c1x)} ${r2(c1y)}, ${r2(c2x)} ${r2(c2y)}, ${r2(p2.x)} ${r2(p2.y)}`;
-  }
-  return d;
-}
-
 /** Round to 2 decimals so path strings stay small. */
 function r2(v: number): number {
   return Math.round(v * 100) / 100;

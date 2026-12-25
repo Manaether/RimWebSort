@@ -1,6 +1,6 @@
 # RimWebSort roadmap
 
-This backlog contains 50 numbered items. Check each item once its acceptance criteria pass. Combined workflows reuse these items.
+This backlog contains 51 numbered items. Check each item once its acceptance criteria pass. Combined workflows reuse these items.
 
 ## Resume after reset
 
@@ -21,7 +21,7 @@ Copy this prompt into the next session.
 | M1 · Everyday usability | Edit large lists faster and launch the intended configuration | 04, 09–11, 15, 17–18, advanced search |
 | M2 · Reliability | Track changes and recover an existing colony | 01–03, 06, 08, 12–14, 16, 26, 45, 49, versioned freezing |
 | M3 · Performance | Reduce scan work and manage texture costs | 27–35, 46, texture comparison |
-| M4 · Advanced tools | Browse the Workshop, investigate conflicts and troubleshoot launches | 05, 07, 19–25, 36–44, 47–48, 50, sorting improvements |
+| M4 · Advanced tools | Browse the Workshop, investigate conflicts and troubleshoot launches | 05, 07, 19–25, 36–44, 47–48, 50–51, sorting improvements |
 
 ### Next Swarm assignment
 
@@ -82,7 +82,7 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 - [x] **02 · Mod update tracker (M)** — Compare local and Workshop metadata against the previous scan and last launch. Show installation, update and removal dates where known. Distinguish upstream updates from local edits and generated DDS files.
 - [x] **03 · Snapshots and rollback (L)** — Capture the ordered list, game version, mod identifiers, settings, rules and available version metadata. Offer optional file copies with a size estimate. Preview restoration, back up the current state and report which versions cannot be recovered.
 - [x] **04 · Pre-launch validation (S)** — Check the current draft for unsaved edits, missing dependencies, incompatibilities and critical errors before Run. Offer Save and launch, Launch saved configuration, Review issues or Cancel. A failed save must stop the launch. Preserve the bisect test workflow.
-- [ ] **05 · Conflict analyzer (L)** — Detect overlapping XML definitions, texture paths, assembly names and patch targets. Show the involved mods, files and likely load-order winner. Distinguish intentional overrides from likely errors, with evidence and dismissible warnings.
+- [x] **05 · Conflict analyzer (L)** — Detect overlapping XML definitions, texture paths, assembly names and patch targets. Show the involved mods, files and likely load-order winner. Distinguish intentional overrides from likely errors, with evidence and dismissible warnings. See [scan coverage and limits](README.md#checking-conflicts-and-explaining-load-order).
 - [x] **06 · Automatic library refresh (M)** — Watch mod folders for additions, changes and removals. Wait for downloads to settle, combine repeated events and retain unsaved edits and valid selections. Keep manual refresh available.
 - [x] **07 · Dependency graph (M)** — Explore direct and transitive dependencies, reverse dependencies, missing requirements, incompatibilities and cycles. Filter by selected mod and open any node in the inspector. Use the same dependency resolver as sorting. Group dependency families in multi-row circular bands with shared routing lanes. Repack visible tiers from the center and restore the wheel with Show all.
 - [x] **08 · Save compatibility checker (M)** — Compare a save's ordered mod IDs with the draft and installed library. Show matching, added, removed, reordered and missing mods. Offer restore order, find missing mods and compare without editing the save. Flag unknown versions explicitly.
@@ -155,8 +155,8 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 - [ ] **37 · Error fingerprints (M)** — Group recurring messages across launches while retaining raw snippets, first and last occurrence, counts and attributed mods.
 - [ ] **38 · Changes since launch (M)** — Compare against the last launch marked successful. Correlate new errors with mod updates, installation, removal, configuration edits and load-order changes. Depends on 02 and 37.
 - [ ] **39 · Advanced bisect (L)** — Track each test configuration, outcome and log fingerprint. Preserve dependencies, support inconclusive results, investigate mod pairs and restore the original configuration.
-- [ ] **40 · Sorting explanations (M)** — Record the reason and source of every constraint. Explain each move using old and new positions, dependencies, About.xml, community rules, local overrides and tie-breakers.
-- [ ] **41 · Interactive cycle resolution (M)** — Show the exact loop and the source of each edge. Preview disabling an editable rule, rerun the sort and allow undo. Depends on 40.
+- [x] **40 · Sorting explanations (M)** — Record the reason and source of every constraint. Explain each move using old and new positions, dependencies, About.xml, community rules, local overrides and tie-breakers.
+- [x] **41 · Interactive cycle resolution (M)** — Show the exact loop and the source of each edge. Preview disabling an editable rule, rerun the sort and allow undo. Depends on 40. Orange arrows identify the ordering loop in the graph. Restore the last local rule change separately from draft undo.
 - [ ] **42 · Assembly analyzer (L)** — Inspect DLL metadata, versions, references and duplicate libraries without loading or executing mod code.
 - [ ] **43 · Diagnostic report export (S)** — Export selected errors, game version, ordered mod IDs, rules and recent changes. Redact personal paths and identifiers by default and preview the report.
 - [ ] **44 · Known issues database (L)** — Store version-scoped incompatibilities, fixes and workarounds with sources, review dates and local dismissals. Reuse the update mechanism from 26.
@@ -175,6 +175,16 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 - [ ] **48 · Smart troubleshooting assistant (P1, L)** — Implement workflow A as a guided investigation. Rank suspects from new errors, recent updates and load order changes. Link evidence and offer a reversible bisect or rollback. Requires 02, 03 and 36–39.
 - [x] **49 · Portable modpacks (P2, M)** — Export an ordered pack with Workshop IDs, dependencies, version hints, rules and optional portable settings. Preview import on another machine and report unavailable local mods before applying. Extend 12, 13 and 14.
 - [x] **50 · Dashboard (P2, M)** — Summarize library health, pending updates, conflicts, storage costs and optimization opportunities. Link each count to its filtered list or tool and label unknown or stale data. Reuse 02, 05, 31 and 33. (v1: dashboard modal on top of diagnostics, update tracker and catalog data; the texture/storage engines from 05, 31 and 33 stay open.)
+
+- [x] **51 · Local usage and reliability (P2, S)** — Extend #50 with opt-in counts of tool opens and action attempts. Group API latency and failure counts by operation. Separate polling from user actions, exclude canceled requests and keep only local aggregates. Verify reset, opt-out, unavailable storage and requests finishing after reset.
+
+### Feature audit follow-ups
+
+- [x] **P1 · Preserve update filters from the dashboard** — Open the corresponding scope and change kind in `UpdatesModal`. Verify both launch and scan views with distinct fixture changes.
+- [x] **Wave 1 · Dense graph rendering (#07)** — Benchmark pan and zoom with independent artwork, label and edge controls. Reuse rendered nodes during gestures and redraw at the final scale. See [benchmark instructions](README.md#measuring-graph-performance).
+- [x] **Wave 1 · Workshop (#19, #21, #25)** — Combine Browse, Subscriptions and Downloads in one dialog. Share the queue across views and keep tracking progress after closing the dialog. Check pending, installed, outdated, failed and retried items with mock Steam responses.
+- [x] **Wave 1 · Frontend cleanup** — Load heavy tools on demand with a dismissible failure state. Keep Save immediately available. Share package ID normalization and group and pack naming logic.
+- [ ] **P2 · Review Workshop usage (#51)** — Compare opens of the three Workshop tabs with download failures after a representative opt-in local session. Keep discovery, reconciliation and retry available. Poll counts alone cannot determine demand.
 
 ## Combined workflows
 
@@ -201,7 +211,7 @@ Record skipped checks, especially the optional real todds integration test. Upda
 ### Current handoff
 
 - **Completed** — Milestone M1 (all numbered items `04`, `09`, `10`, `11`, `15`, `17`, `18`, `Query parser`, `Saved searches`) and M2 Waves 1–2 (`01`, `02`, `08`, `12`, `14`, `16`, live `is:favorite|locked|pinned|orphan` search), plus the ColonyTogether (`3825809806`) Compatibility & Network Evidence Analyzer and flexible game log resolution.
-- **Latest Swarm** — Implemented and verified `49` following `03`, `06`, `13`, `34` and freeze history. Portable packs can be saved as ordered members or as a separate playthrough profile with optional settings.
+- **Latest Swarm** — Wave 2 completed #05, #40 and #41 with graph integration. Wave 3 is proposed for stale DDS detection (#31), storage analysis (#33) and texture controls (#27–29).
 - **Next** — Follow the [M2 copy management assignment](#next-swarm-assignment) before update quarantine (`45`). Keep `26` pending source selection.
 - **Open decisions** — Snapshots currently have manual retention. Decide on optional limits, authoritative database sources and opt-in automation.
 

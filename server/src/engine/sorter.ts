@@ -1,6 +1,7 @@
 import type {
   ModRecord,
   RimSortDbs,
+  SortConstraint,
   SortLockConflict,
   SortMovement,
   SortPreviewResult,
@@ -30,25 +31,34 @@ export function sortLoadOrder(params: {
 
   const activeSet = new Set(uniqueIds);
   const adj = new Map<string, Set<string>>();
+  const incoming = new Map<string, Map<string, SortConstraint>>();
   const inDegree = new Map<string, number>();
   const mergedMap = new Map<string, ReturnType<typeof resolveRules>>();
 
   for (const id of uniqueIds) {
     adj.set(id, new Set());
+    incoming.set(id, new Map());
     inDegree.set(id, 0);
     const merged = resolveRules(id, params.catalogById[id], params.rimSortDbs, params.userRules);
     mergedMap.set(id, merged);
   }
 
   let ruleCount = 0;
-  const edgeReasons = new Map<string, string>();
-  const addEdge = (before: string, after: string, reason: string) => {
+  const constraints: SortConstraint[] = [];
+  const addEdge = (
+    before: string, after: string, reason: string,
+    source: SortConstraint['source'] = 'builtin', editable?: SortConstraint['editable']
+  ) => {
     if (before === after || !activeSet.has(before) || !activeSet.has(after)) return;
+    // Each declaration deserves an explanation, but parallel rules impose
+    // only one prerequisite and must be released together.
+    const constraint = { before, after, source, reason, ...(editable ? { editable } : {}) };
+    constraints.push(constraint);
     const neighbors = adj.get(before)!;
     if (!neighbors.has(after)) {
       neighbors.add(after);
       inDegree.set(after, (inDegree.get(after) || 0) + 1);
-      edgeReasons.set(`${before}\0${after}`, reason);
+      incoming.get(after)!.set(before, constraint);
       ruleCount++;
     }
   };
@@ -65,7 +75,12 @@ export function sortLoadOrder(params: {
     const explicitBeforeSet = new Set(merged.loadBefore);
 
     if (tier === 0 && corePresent && !merged.loadAfter.includes(CORE_ID)) {
-      addEdge(id, CORE_ID, 'Pre-Core framework ordering');
+      // loadBefore Core is already recorded below under its actual source.
+      if (PRE_CORE_IDS.has(id)) addEdge(id, CORE_ID, 'Pre-Core framework ordering');
+      for (const { source, entry } of merged.origins) {
+        if (entry.loadTop) addEdge(id, CORE_ID, 'Early loading (loadTop)', source,
+          source === 'local' ? { modId: id, field: 'loadTop' } : undefined);
+      }
     }
     if (tier >= 3 && corePresent && !explicitBeforeSet.has(CORE_ID)) {
       addEdge(CORE_ID, id, 'Core must load before mods');
@@ -77,15 +92,14 @@ export function sortLoadOrder(params: {
         }
       }
     }
-    if (tier === 5) {
-      for (const other of uniqueIds) {
-        const otherTier = mergedMap.get(other)!.tier;
-        if (otherTier < 5) {
-          const otherMerged = mergedMap.get(other)!;
-          if (!explicitBeforeSet.has(other) && !otherMerged.loadAfter.includes(id)) {
-            addEdge(other, id, 'Late-load (loadBottom) ordering');
-          }
-        }
+    if (tier !== 5) continue;
+    const bottomRules = merged.origins.filter(({ entry }) => entry.loadBottom);
+    for (const other of uniqueIds) {
+      const otherMerged = mergedMap.get(other)!;
+      if (otherMerged.tier === 5 || explicitBeforeSet.has(other) || otherMerged.loadAfter.includes(id)) continue;
+      for (const { source } of bottomRules) {
+        addEdge(other, id, 'Late loading (loadBottom)', source,
+          source === 'local' ? { modId: id, field: 'loadBottom' } : undefined);
       }
     }
   }
@@ -94,82 +108,94 @@ export function sortLoadOrder(params: {
     const mod = params.catalogById[id];
     const merged = mergedMap.get(id)!;
 
-    for (const target of merged.loadAfter) {
-      if (activeSet.has(target)) {
-        addEdge(target, id, 'Explicit loadAfter rule');
-      }
-    }
-
-    for (const target of merged.loadBefore) {
-      if (activeSet.has(target)) {
-        addEdge(id, target, 'Explicit loadBefore rule');
+    for (const { source, entry, forced } of merged.origins) {
+      for (const field of ['loadAfter', 'loadBefore'] as const) {
+        const after = field === 'loadAfter';
+        for (const target of new Set(entry[field])) {
+          if (after && target === CORE_ID && !merged.loadAfter.includes(CORE_ID)) continue;
+          const reason = forced ? (after ? 'forceLoadAfter' : 'forceLoadBefore') : field;
+          addEdge(after ? target : id, after ? id : target, `Explicit ${reason} rule`, source,
+            source === 'local' ? { modId: id, field, target } : undefined);
+        }
       }
     }
 
     if (mod && !PRE_CORE_IDS.has(id)) {
       const explicitBeforeSet = new Set(merged.loadBefore);
-      for (const depId of resolveDependencies(mod, params.rimSortDbs).keys()) {
-        if (!activeSet.has(depId)) continue;
-        if (explicitBeforeSet.has(depId)) continue;
-        if (merged.tier < mergedMap.get(depId)!.tier) continue;
-        addEdge(depId, id, 'Dependency requirement');
-      }
+      const seenDb = new Set<string>();
+      resolveDependencies(mod, params.rimSortDbs, (depId, source) => {
+        if (!activeSet.has(depId) || explicitBeforeSet.has(depId)) return;
+        if (merged.tier < mergedMap.get(depId)!.tier) return;
+        if (source === 'rimSortDb') {
+          if (seenDb.has(depId)) return;
+          seenDb.add(depId);
+        }
+        addEdge(depId, id, 'Dependency requirement', source);
+      });
     }
   }
 
-  const compareNodes = (a: string, b: string): number => {
+  const modName = (id: string) => params.catalogById[id]?.name || id;
+  const compareNodes = (a: string, b: string): [number, string] => {
     const ta = mergedMap.get(a)!.tier;
     const tb = mergedMap.get(b)!.tier;
-    if (ta !== tb) return ta - tb;
+    if (ta !== tb) {
+      const early = ta < tb ? a : b;
+      const tier = Math.min(ta, tb);
+      if (tier === 0 && PRE_CORE_IDS.has(early)) return [ta - tb, 'pre-Core framework priority'];
+      if (tier === 0 && mergedMap.get(early)!.loadBefore.includes(CORE_ID)) return [ta - tb, 'loadBefore Core priority'];
+      if (tier === 0 || tier === 3) return [ta - tb, 'loadTop priority'];
+      return [ta - tb, 'load tier priority'];
+    }
 
     if (ta === 0) {
       const pa = PRE_CORE_SUBORDER[a] ?? 50;
       const pb = PRE_CORE_SUBORDER[b] ?? 50;
-      if (pa !== pb) return pa - pb;
+      if (pa !== pb) return [pa - pb, 'pre-Core framework priority'];
     }
 
     if (ta === 2) {
       const oa = OFFICIAL_IDS.indexOf(a);
       const ob = OFFICIAL_IDS.indexOf(b);
-      if (oa !== -1 && ob !== -1) return oa - ob;
+      if (oa !== -1 && ob !== -1) return [oa - ob, 'official DLC order'];
     }
 
     if (params.tieBreaker === 'alphabetical') {
-      const na = (params.catalogById[a]?.name || a).toLowerCase();
-      const nb = (params.catalogById[b]?.name || b).toLowerCase();
-      return na.localeCompare(nb);
+      const byName = modName(a).toLowerCase().localeCompare(modName(b).toLowerCase());
+      if (byName) return [byName, 'alphabetical order'];
     }
-    return originalIndex.get(a)! - originalIndex.get(b)!;
+    return [originalIndex.get(a)! - originalIndex.get(b)!, 'original draft order'];
   };
 
   const sortedIds: string[] = [];
-  const placed = new Set<string>();
   const cycles: string[][] = [];
+  const breakers = new Set<string>();
+  const decisions = new Map<string, string>();
+  const priority = [...uniqueIds].sort((a, b) => compareNodes(a, b)[0]);
 
-  const remaining = new Set(uniqueIds);
+  // Priority never changes as prerequisites are released. Walk the ranked
+  // candidates until we know the winner and its closest ready alternative.
+  const remaining = new Set(priority);
   while (remaining.size > 0) {
-    const ready = [...remaining].filter((id) => (inDegree.get(id) || 0) === 0);
-    if (ready.length > 0) {
-      ready.sort(compareNodes);
-      const next = ready[0];
-      remaining.delete(next);
-      placed.add(next);
-      sortedIds.push(next);
-      for (const neighbor of adj.get(next)!) {
-        inDegree.set(neighbor, (inDegree.get(neighbor) || 0) - 1);
+    let next: string | undefined;
+    for (const id of remaining) {
+      if (inDegree.get(id) !== 0) continue;
+      if (next !== undefined) {
+        decisions.set(next, `Selected ahead of ${modName(id)} by ${compareNodes(next, id)[1]}.`);
+        break;
       }
-    } else {
-      const candidates = [...remaining].sort(compareNodes);
-      const breaker = candidates[0];
-      const cycle = findCycleFrom(breaker, remaining, adj);
-      if (cycle.length > 1) cycles.push(cycle);
-
-      remaining.delete(breaker);
-      placed.add(breaker);
-      sortedIds.push(breaker);
-      for (const neighbor of adj.get(breaker)!) {
-        inDegree.set(neighbor, Math.max(0, (inDegree.get(neighbor) || 0) - 1));
-      }
+      next = id;
+    }
+    if (next === undefined) {
+      const loops = blockingCycles(remaining, adj, incoming);
+      next = loops[0][0];
+      breakers.add(next);
+      for (const loop of loops) cycles.push(loop);
+    }
+    remaining.delete(next);
+    sortedIds.push(next);
+    for (const neighbor of adj.get(next)!) {
+      inDegree.set(neighbor, inDegree.get(neighbor)! - 1);
     }
   }
 
@@ -188,7 +214,6 @@ export function sortLoadOrder(params: {
     const finalIndex = new Map<string, number>();
     finalIds.forEach((id, idx) => finalIndex.set(id, idx));
 
-    const modName = (id: string) => params.catalogById[id]?.name || id;
     const seenConflicts = new Set<string>();
     lockConflicts = [];
 
@@ -219,7 +244,7 @@ export function sortLoadOrder(params: {
         if (beforeIdx <= afterIdx) continue;
         if (!pinnedSet.has(before) && !pinnedSet.has(after)) continue;
 
-        const ruleReason = edgeReasons.get(`${before}\0${after}`) || 'Load order rule';
+        const ruleReason = incoming.get(after)!.get(before)!.reason;
         if (pinnedSet.has(after)) {
           recordConflict(
             after,
@@ -240,6 +265,37 @@ export function sortLoadOrder(params: {
     }
   }
 
+  const rank = new Map(sortedIds.map((id, i) => [id, i]));
+  const explainMove = (id: string, from: number, to: number) => {
+    // Pinned entries never move. Every other move crosses at least one
+    // unlocked entry. Explain a real reversal, even for the mod moved later.
+    const earlier = to < from;
+    const crosses = (other: string) => !pinnedSet.has(other) && (earlier
+      ? originalIndex.get(other)! < from && rank.get(other)! > rank.get(id)!
+      : originalIndex.get(other)! > from && rank.get(other)! < rank.get(id)!);
+    // Prefer a reversal directly required by this mod's own constraints.
+    const related = earlier ? adj.get(id)! : incoming.get(id)!.keys();
+    const peer = [...related].find(crosses) ?? uniqueIds.find(crosses)!;
+    const first = earlier ? id : peer;
+    const second = earlier ? peer : id;
+    const reasons: string[] = [];
+    if (breakers.has(first)) {
+      reasons.push(`No mod was ready. ${modName(first)} was placed to break a cycle.`);
+    } else {
+      const requirements = incoming.get(second)!;
+      const blocker = requirements.get(first) ?? [...requirements.values()].find(
+        rule => rank.get(rule.before)! >= rank.get(first)!
+      );
+      if (blocker) {
+        reasons.push(`${modName(second)} was blocked by ${modName(blocker.before)} (${blocker.reason}).`);
+        if (earlier && decisions.has(id)) reasons.push(decisions.get(id)!);
+      } else {
+        reasons.push(`${modName(first)} ranked ahead of ${modName(second)} by ${compareNodes(first, second)[1]}.`);
+      }
+    }
+    if (rank.get(id) !== to) reasons.push(`Pinned positions shifted ${modName(id)} from #${rank.get(id)! + 1} to #${to + 1}.`);
+    return reasons.join(' ');
+  };
   const moved: SortMovement[] = [];
   finalIds.forEach((id, toIndex) => {
     const fromIndex = originalIndex.get(id)!;
@@ -249,6 +305,7 @@ export function sortLoadOrder(params: {
         name: params.catalogById[id]?.name || id,
         fromIndex,
         toIndex,
+        explanation: explainMove(id, fromIndex, toIndex),
       });
     }
   });
@@ -257,6 +314,7 @@ export function sortLoadOrder(params: {
     sortedIds: finalIds,
     moved,
     cycles,
+    constraints,
     ruleCount,
     tieBreaker: params.tieBreaker,
     ...(pinnedActiveIds.length > 0
@@ -268,30 +326,38 @@ export function sortLoadOrder(params: {
   };
 }
 
-function findCycleFrom(
-  start: string,
-  allowed: Set<string>,
-  adj: Map<string, Set<string>>
-): string[] {
-  const visited = new Set<string>();
-  const stack: string[] = [];
-
-  const dfs = (node: string): string[] | null => {
-    visited.add(node);
-    stack.push(node);
-    for (const next of adj.get(node) || []) {
-      if (!allowed.has(next)) continue;
-      if (next === start && stack.length > 1) {
-        return [...stack, start];
-      }
-      if (!visited.has(next)) {
-        const res = dfs(next);
-        if (res) return res;
+// With no ready nodes, every remaining mod has an unmet prerequisite.
+// Follow blockers upstream until every incoming edge closes a real loop.
+// This avoids breaking an unrelated downstream rule just because that mod
+// sorts first. The BFS tree also supplies a shortest path for each loop.
+function blockingCycles(
+  remaining: Set<string>,
+  adj: Map<string, Set<string>>,
+  incoming: Map<string, Map<string, SortConstraint>>
+): string[][] {
+  let start = remaining.values().next().value!;
+  while (true) {
+    const parent = new Map([[start, start]]);
+    const queue = [start];
+    for (let i = 0; i < queue.length; i++) {
+      for (const next of adj.get(queue[i])!) {
+        if (remaining.has(next) && !parent.has(next)) {
+          parent.set(next, queue[i]);
+          queue.push(next);
+        }
       }
     }
-    stack.pop();
-    return null;
-  };
 
-  return dfs(start) || [start];
+    const blockers = [...incoming.get(start)!.keys()].filter(id => remaining.has(id));
+    const upstream = blockers.find(id => !parent.has(id));
+    if (upstream !== undefined) {
+      start = upstream;
+      continue;
+    }
+    return blockers.map(id => {
+      const path = [id];
+      while (path.at(-1) !== start) path.push(parent.get(path.at(-1)!)!);
+      return [...path.reverse(), start];
+    });
+  }
 }

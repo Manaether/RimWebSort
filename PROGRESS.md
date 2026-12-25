@@ -4,18 +4,39 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
-- **Branch** — `main` at `f793e54`, in sync with `origin/main`; #19, #21, #25, #07, #47, #50 and the #07 radial-routing port are uncommitted on top.
-- **Current milestone** — User-ordered feature queue `19` → `21` → `25` → `07` → `47` → `50` is complete; the consolidated swarm review of the uncommitted tree is fully addressed (3 × P1, 11 × P2, 1 nit); the #07 dependency graph routes its edges with the reference mod's non-crossing spanning-tree scheme and renders them as reference-style crisp polylines with local corner fillets.
-- **Active roadmap items** — All six items plus the #07 routing port are implemented and verified; nothing active in the queue. The dependency graph renders a single circular wheel (circular-only per the user requirement; the earlier columns/force layout modes and their switcher are no longer present).
-- **Last updated** — `2026-12-21`
-- **Roadmap status** — `19`, `21`, `25`, `07`, `47` and `50` checked off. #45 (update quarantine) is not in the user's queue — do not start it unasked.
+- **Branch** — At the last check, `main` was at `eab9cf0`, one commit ahead of `origin/main`. The audit, Wave 1 and Wave 2 changes are together in the working tree.
+- **Completed** — Wave 2 covers content conflict analysis (#05), sorting explanations (#40) and interactive cycle resolution (#41) with dependency graph integration.
+- **Last updated** — `2026-12-25`
 
 ## Next session
 
-1. Run `git status -sb` first. The #19, #21, #25, #07, #47 and #50 changes (parsers, routes, modals, engine, helpers, tests, docs), the review fixes and the #07 radial-routing port are uncommitted; commit only when asked.
-2. Await the next user-ordered feature. The #07 routing port is done and browser-verified; remaining P2 candidates include `05`, `31`, `33` (dashboard v1 dependencies left open) and `45` (do not start #45 unasked).
+1. Check `git status -sb` and preserve existing changes. Commit and push only on request.
+2. The proposed Wave 3 covers stale generated DDS detection (#31), storage analysis (#33), texture presets, downscaling and VRAM estimates (#27–29). Workshop usage analysis still needs representative opt-in data. Polling volume cannot establish feature usage.
+3. The independent M2 copy-management question remains open. Keep the effective folder unknown without game evidence. Do not start #45 unasked.
 
-## In progress
+## Wave 2 verification
+
+- **#05** — On-demand, cancellable scans run against active catalog entries only. DLLs are matched by filename and XML patches by normalized target. Static evidence cannot establish runtime effects. Scan limitations, duplicate copies and skipped content are visible. Dismissals are in memory for the page session.
+- **#40 and #41** — Sorting retains multiple declarations for a single precedence pair. Exact cycle steps and movement reasons link to their sources. Preview applies local exclusions to a copy. Apply and Restore check the previous rules before writing, so stale edits fail without overwriting newer rules. The last rule snapshot is available until another rule edit or reload. Undo draft order separately.
+- **Graph** — Conflict participants and sort cycle members open highlighted. Orange arrows show the cycle in ordering direction. Active node popups link to focused explanations or a content scan.
+- **Checks** — Typecheck, production build, 378 Vitest tests in 68 files including the scan benchmark, 26 simulated Steamworks tests and whitespace checks passed. An isolated Chrome check used the built app and a disposable library to verify evidence, dismissal, restoration, both cycle arrows, dry-run isolation, rule application and restoration. No real Steam or game library actions.
+
+## Wave 1 verification
+
+- **Graph** — A buffered SVG layer moves with the camera during pan and zoom. The app redraws at the final scale after 120 ms of wheel inactivity or on pan release. The [fixture](client/bench/graph.html) uses 960 mods and 1,707 edges. With 209 thumbnails and labels visible, median frame intervals in uncapped headless Chrome with software rendering fell from 11.5 to 4.8 ms during zoom and 11.7 to 4.5 ms during pan. These are warm samples over short gestures. Verify performance on real hardware before extrapolating.
+- **Workshop** — The session queue lives above the dialogs. Browse stages selected items without starting them. Subscriptions starts pending downloads explicitly. Closing the dialog preserves polling and retries until page reload. A mock production browser check covered tab switching, search preservation, item names, two simultaneous downloads, completion while closed and direct queue access without a browse call.
+- **Frontend** — Deferred 22 dialogs. Initial JS fell from 815 kB to 521 kB before compression (300 kB app and 221 kB React). A simulated unavailable Workshop chunk showed the dismissible error and Save remained accessible. No live Steam or game operations were used.
+- **Checks** — Typecheck including the graph benchmark, production build, 351 Vitest tests across 64 files with the scan benchmark enabled, 26 simulated Steamworks tests and whitespace checks passed.
+
+## Earlier feature audit
+
+- **#51** — Library → Dashboard → Local usage & reliability is off by default. Local storage holds allowlisted counters and timings. Tests cover aborted and partially failed requests, reset during a request, cross-tab clearing, invalid storage and separating texture polling from job submissions.
+- **#50 and #02** — Dashboard distinguishes unavailable checks from clean results, separates library copies from active duplicates, groups texture optimization under Storage and opens updates with the selected scope and category. Report loading and retry logic now lives in `useReport`.
+- **#47** — `PlayerSyncPanel` works without a ColonyTogether report. The saved manifest is separate from the comparison draft. Failed loads wait for Refresh. Editing partner data clears the preview. Compatibility differences require hints from both manifests.
+- **#07 and Workshop** — Removed the obsolete global curve renderer. The graph includes local conflict rules. Download polling covers active rows across batches and clears stale retry warnings. Kept discovery, queue management and subscription reconciliation available as separate actions.
+- **Verification** — Typecheck, 328 Vitest tests across 58 files including the 512-mod benchmark, 23 Python tests with simulated Steam callbacks and production build passed. Vite warns about the 815 kB client bundle. An isolated Chrome fixture verified dashboard unknown states, metrics enable/reset/clear, Player Sync without an audit, explicit retry, missing content and invalidation on input changes. No real library or Steam operations were needed.
+
+## Earlier implementation notes
 
 - **07 · Dense graph and mod artwork** — Fixed node geometry keeps zoom from rewriting path strings. The overview draws shared lanes incrementally, while hovering or selecting reveals full directional routes. `graphPreviews.ts` queues local previews for nodes at least 10 screen pixels across or selected, with three concurrent decodes, a 256-entry thumbnail cache and a 160 ms delay after movement. The graph metadata request remains independent of zoom. Tested in headless Chrome with 960 synthetic mods, 1,733 links and fixture artwork.
 

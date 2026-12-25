@@ -4,7 +4,7 @@ import type { DiagnosticIssue, ModRecord } from '../../types';
 import type { LaunchActionResult, LaunchValidationReport } from '../../utils/launchValidation';
 import { ModalShell } from './ModalShell';
 import type { LaunchCopyIssue } from '#shared';
-import { InstalledCopies } from './FrozenModsModal';
+import { InstalledCopies } from './InstalledCopies';
 
 interface LaunchValidationModalProps {
   copyIssues: LaunchCopyIssue[];

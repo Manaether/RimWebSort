@@ -49,8 +49,7 @@ import { Action, ActionMenu } from './ActionMenu';
 import { ModListPane } from './ModListPane';
 import { ModContextMenu } from './ModContextMenu';
 import { InspectorPane } from './InspectorPane';
-import { BulkDeleteModal } from './modals/BulkDeleteModal';
-import { BulkOperationsModal } from './modals/BulkOperationsModal';
+import { BulkDeleteModal, BulkOperationsModal, ModalBoundary } from './modals/lazyModals';
 import { DependencyPreviewModal } from './modals/DependencyPreviewModal';
 import { ModRemovalConfirmModal } from './modals/ModRemovalConfirmModal';
 
@@ -508,31 +507,35 @@ export const DualModWorkspace: React.FC<DualModWorkspaceProps> = ({
         />
       )}
       {bulkDeleteState && (
-        <BulkDeleteModal
-          mode={bulkDeleteState.mode}
-          mods={bulkDeleteState.mods}
-          skippedOfficialCount={bulkDeleteState.skippedOfficialCount}
-          skippedLockedCount={bulkDeleteState.skippedLockedCount}
-          activeSet={activeSet}
-          dependentsByMod={diagnostics?.dependentsByMod || {}}
-          catalogById={catalogById}
-          onDisableMods={onDisableMods}
-          onRefresh={onRefresh}
-          onClose={() => setBulkDeleteState(null)}
-          onToast={onToast}
-        />
+        <ModalBoundary onClose={() => setBulkDeleteState(null)}>
+          <BulkDeleteModal
+            mode={bulkDeleteState.mode}
+            mods={bulkDeleteState.mods}
+            skippedOfficialCount={bulkDeleteState.skippedOfficialCount}
+            skippedLockedCount={bulkDeleteState.skippedLockedCount}
+            activeSet={activeSet}
+            dependentsByMod={diagnostics?.dependentsByMod || {}}
+            catalogById={catalogById}
+            onDisableMods={onDisableMods}
+            onRefresh={onRefresh}
+            onClose={() => setBulkDeleteState(null)}
+            onToast={onToast}
+          />
+        </ModalBoundary>
       )}
       {bulkOpsIds && (
-        <BulkOperationsModal
-          selectedIds={bulkOpsIds}
-          catalogById={catalogById}
-          modMeta={modMeta}
-          allTags={allTags ?? []}
-          onBatchUpdateModMeta={onBatchUpdateModMeta}
-          onRefresh={onRefresh}
-          onClose={() => setBulkOpsIds(null)}
-          onToast={onToast}
-        />
+        <ModalBoundary onClose={() => setBulkOpsIds(null)}>
+          <BulkOperationsModal
+            selectedIds={bulkOpsIds}
+            catalogById={catalogById}
+            modMeta={modMeta}
+            allTags={allTags ?? []}
+            onBatchUpdateModMeta={onBatchUpdateModMeta}
+            onRefresh={onRefresh}
+            onClose={() => setBulkOpsIds(null)}
+            onToast={onToast}
+          />
+        </ModalBoundary>
       )}
       {contextMenu && (
         <ModContextMenu

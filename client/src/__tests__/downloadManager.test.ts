@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeDownloadIds, applyDownloadPoll, settleEntryStatus } from '../components/modals/DownloadManagerModal';
+import { activeDownloadIds, applyDownloadPoll, settleEntryStatus } from '../services/downloadQueue';
 import type { WorkshopDownloadStatus } from '#shared';
 
 describe('download progress across batches', () => {
@@ -27,6 +27,13 @@ describe('download progress across batches', () => {
 });
 
 describe('settleEntryStatus', () => {
+  it('keeps tracking a busy old copy and only accepts a current installation', () => {
+    const old = { installed: true, needsUpdate: true };
+    expect(settleEntryStatus('downloading', { ...old, downloading: true })).toBe('downloading');
+    expect(settleEntryStatus('downloading', { ...old, downloading: false })).toBe('failed');
+    expect(settleEntryStatus('downloading', { installed: true, downloading: true })).toBe('downloading');
+  });
+
   it('maps an installed idle item to installed', () => {
     expect(settleEntryStatus('downloading', { installed: true, downloading: false }))
       .toBe('installed');

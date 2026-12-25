@@ -2,6 +2,8 @@ import type {
   LaunchCheck,
   AppSettings,
   TextureOverview,
+  TextureOptions,
+  StorageReport,
   TextureAction,
   TextureProgress,
   FolderKind,
@@ -30,6 +32,8 @@ import type {
   ParsedLogResult,
   SaveFileSummary,
   SortPreviewResult,
+  ContentConflictReport,
+  LocalSortRule,
   UserRulesFile,
   WorkshopBrowseResponse,
   WorkshopDownloadResponse,
@@ -47,7 +51,7 @@ export class ApiError extends Error {
 }
 
 export function request<T>(url: string, init?: RequestInit): Promise<T> {
-  return localMetrics.measure(url, () => requestJson<T>(url, init));
+  return localMetrics.measure(url, () => requestJson<T>(url, init), init?.method);
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -71,13 +75,14 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  scanTextures: (modKeys: string[], signal: AbortSignal) =>
+  storage: (signal: AbortSignal) => request<StorageReport>('/api/storage', { signal }),
+  scanTextures: (modKeys: string[], signal: AbortSignal, options?: TextureOptions) =>
     request<TextureOverview>('/api/textures/scan', {
-      method: 'POST', body: JSON.stringify({ modKeys }), signal,
+      method: 'POST', body: JSON.stringify({ modKeys, options }), signal,
     }),
-  processTextures: (action: TextureAction, modKeys: string[]) =>
+  processTextures: (action: TextureAction, modKeys: string[], options?: TextureOptions) =>
     request<TextureProgress>('/api/textures/job', {
-      method: 'POST', body: JSON.stringify({ action, modKeys }),
+      method: 'POST', body: JSON.stringify({ action, modKeys, options }),
     }),
   textureProgress: () => request<TextureProgress | null>('/api/textures/job'),
   cancelTextures: () => request<TextureProgress | null>('/api/textures/cancel', { method: 'POST' }),
@@ -100,12 +105,16 @@ export const api = {
       body: JSON.stringify({ activeIds }),
     }),
 
-  sortPreview: (activeIds: string[], tieBreaker?: SortOption, pinnedIds?: string[]) =>
+  contentConflicts: (activeIds: string[], signal?: AbortSignal) =>
+    request<ContentConflictReport>('/api/content-conflicts', {
+      method: 'POST', signal, body: JSON.stringify({ activeIds }),
+    }),
+
+  sortPreview: (activeIds: string[], tieBreaker?: SortOption, pinnedIds?: string[],
+                disabledRules?: LocalSortRule[], signal?: AbortSignal) =>
     request<SortPreviewResult>('/api/sort/preview', {
-      method: 'POST',
-      body: JSON.stringify(
-        pinnedIds !== undefined ? { activeIds, tieBreaker, pinnedIds } : { activeIds, tieBreaker }
-      ),
+      method: 'POST', signal,
+      body: JSON.stringify({ activeIds, tieBreaker, pinnedIds, disabledRules }),
     }),
 
   saveModsConfig: (activeMods: string[], knownExpansions?: string[], check?: LaunchCheck) =>
@@ -157,8 +166,8 @@ export const api = {
   getSave: (filename: string) =>
     request<SaveFileSummary>(`/api/saves/${encodeURIComponent(filename)}`),
 
-  saveUserRules: (rules: UserRulesFile) =>
-    request<UserRulesFile>('/api/user-rules', { method: 'PUT', body: JSON.stringify(rules) }),
+  saveUserRules: (rules: UserRulesFile, expected?: UserRulesFile) =>
+    request<UserRulesFile>('/api/user-rules', { method: 'PUT', body: JSON.stringify({ ...rules, expected }) }),
   saveModMeta: (meta: Record<string, ModUserMeta>) => {
     const body = JSON.stringify(meta);
     return request<Record<string, ModUserMeta>>('/api/mod-meta', {
@@ -233,10 +242,11 @@ export const api = {
     method: 'POST', body: JSON.stringify({ token }),
   }),
 
-  getModUpdates: () => request<ModUpdateReport>('/api/updates'),
+  getModUpdates: (signal?: AbortSignal) => request<ModUpdateReport>('/api/updates', { signal }),
   getPlayerLog: () => request<ParsedLogResult>('/api/logs/player'),
-  getColonyTogetherReport: (activeIds: string[]) =>
+  getColonyTogetherReport: (activeIds: string[], signal?: AbortSignal) =>
     request<ColonyTogetherReport>('/api/multiplayer/colony-together', {
+      signal,
       method: 'POST',
       body: JSON.stringify({ activeIds }),
     }),

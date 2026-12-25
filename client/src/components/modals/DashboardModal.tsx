@@ -4,16 +4,17 @@ import {
   Gauge,
   HardDrive,
   HardDriveDownload,
-  Images,
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
 import { api } from '../../api';
-import type { DiagnosticsResult, ModRecord, ModUpdateReport } from '../../types';
+import type { DiagnosticsResult, ModRecord } from '../../types';
+import { useReport } from '../../hooks/useReport';
 import { formatBytes } from '../../utils/format';
 import { buildDashboardSummary } from '../../utils/dashboardSummary';
 import { ModalShell } from './ModalShell';
 import { LocalMetrics } from '../LocalMetrics';
+import type { UpdatesView } from './UpdatesModal';
 
 interface DashboardModalProps {
   catalogById: Record<string, ModRecord>;
@@ -24,8 +25,9 @@ interface DashboardModalProps {
   onOpenIssues: (filter?: string) => void;
   onOpenGraph: () => void;
   onOpenSort: () => void;
-  onOpenUpdates: () => void;
-  onOpenTextures: () => void;
+  onOpenConflicts: () => void;
+  onOpenUpdates: (view?: UpdatesView) => void;
+  onOpenStorage: () => void;
 }
 
 const cardStyle: React.CSSProperties = {
@@ -83,35 +85,13 @@ export const DashboardModal: React.FC<DashboardModalProps> = ({
   onOpenIssues,
   onOpenGraph,
   onOpenSort,
+  onOpenConflicts,
   onOpenUpdates,
-  onOpenTextures,
+  onOpenStorage,
 }) => {
-  const [report, setReport] = useState<ModUpdateReport | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
-  const [loadingUpdates, setLoadingUpdates] = useState(true);
+  const { report, loading: loadingUpdates, error: updateError } = useReport(api.getModUpdates);
   // undefined while checking, null if the check failed.
   const [cycleCount, setCycleCount] = useState<number | null>();
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .getModUpdates()
-      .then((data) => {
-        if (cancelled) return;
-        setReport(data);
-        setUpdateError(null);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setUpdateError(err instanceof Error ? err.message : 'Update tracker unavailable');
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingUpdates(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Cycles live on the dependency graph endpoint; diagnostics never emits them.
   useEffect(() => {
@@ -189,22 +169,28 @@ export const DashboardModal: React.FC<DashboardModalProps> = ({
           )}
           {!loadingUpdates && !updates.error && (
             <>
-              <StatRow label="Updated since last launch" value={launch.updated}
-                onClick={launch.updated > 0 ? onOpenUpdates : undefined} />
-              <StatRow label="Installed since last launch" value={launch.installed}
-                onClick={launch.installed > 0 ? onOpenUpdates : undefined} />
-              <StatRow label="Local edits since last launch" value={launch.localEdits}
-                warning={launch.localEdits > 0}
-                onClick={launch.localEdits > 0 ? onOpenUpdates : undefined} />
-              <StatRow label="Removed since last launch" value={launch.removed}
-                danger={launch.removed > 0}
-                onClick={launch.removed > 0 ? onOpenUpdates : undefined} />
+              {!updates.lastLaunchAt ? (
+                <p className="text-xs text-[var(--text-secondary)]">No recorded launch to compare yet.</p>
+              ) : (
+                <>
+                  <StatRow label="Updated since last launch" value={launch.updated}
+                    onClick={launch.updated > 0 ? () => onOpenUpdates({ scope: 'sinceLaunch', filter: 'upstream_update' }) : undefined} />
+                  <StatRow label="Installed since last launch" value={launch.installed}
+                    onClick={launch.installed > 0 ? () => onOpenUpdates({ scope: 'sinceLaunch', filter: 'installed' }) : undefined} />
+                  <StatRow label="Local edits since last launch" value={launch.localEdits}
+                    warning={launch.localEdits > 0}
+                    onClick={launch.localEdits > 0 ? () => onOpenUpdates({ scope: 'sinceLaunch', filter: 'local_edit' }) : undefined} />
+                  <StatRow label="Removed since last launch" value={launch.removed}
+                    danger={launch.removed > 0}
+                    onClick={launch.removed > 0 ? () => onOpenUpdates({ scope: 'sinceLaunch', filter: 'removed' }) : undefined} />
+                </>
+              )}
               <StatRow label="Changes since previous scan" value={scan.total}
-                onClick={onOpenUpdates} />
+                onClick={() => onOpenUpdates({ scope: 'sinceScan' })} />
             </>
           )}
           <button
-            onClick={onOpenUpdates}
+            onClick={() => onOpenUpdates(updates.lastLaunchAt ? undefined : { scope: 'sinceScan' })}
             className="mt-1 inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer btn-transition border"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
           >
@@ -215,7 +201,7 @@ export const DashboardModal: React.FC<DashboardModalProps> = ({
 
         <SectionCard title="Conflicts & issues" icon={<ShieldAlert className="w-3.5 h-3.5" />}>
           {summary.isClean && (
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No open conflicts.</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No issues in dependency and load order checks.</p>
           )}
           <StatRow label="Dependency cycles"
             value={conflicts.cycles ?? (cycleCount === undefined ? 'Checking…' : 'Unavailable')}
@@ -240,6 +226,9 @@ export const DashboardModal: React.FC<DashboardModalProps> = ({
             onClick={conflicts.outdated > 0 ? () => onOpenIssues('outdated_version') : undefined} />
           <StatRow label="Suggested upgrades" value={diagnostics ? conflicts.replacements : '—'}
             onClick={conflicts.replacements > 0 ? () => onOpenIssues('replacement') : undefined} />
+          <button type="button" className="tool-button outlined self-start" onClick={onOpenConflicts}>
+            Scan active mod files for conflicts
+          </button>
           {conflicts.loadOrder > 0 && (
             <button type="button" onClick={onOpenSort}
               className="mt-1 inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer btn-transition border"
@@ -282,12 +271,12 @@ export const DashboardModal: React.FC<DashboardModalProps> = ({
             </div>
           )}
           <button
-            onClick={onOpenTextures}
+            onClick={onOpenStorage}
             className="mt-1 inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer btn-transition border"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
           >
-            <Images className="w-3 h-3" />
-            Optimize textures
+            <HardDrive className="w-3 h-3" />
+            Analyze storage
           </button>
         </SectionCard>
       </div>

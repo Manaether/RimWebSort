@@ -1,4 +1,5 @@
 import type { ModPack, ModRecord, ModUserMeta } from '../types';
+import { createCollectionId, normalizeModIds as normalizePackModIds } from './modIds';
 import { activeDependents as findActiveDependents } from './dependents';
 import { insertMods } from './modDrop';
 import { isDeactivateLocked } from './modProtection';
@@ -8,31 +9,7 @@ import {
   type SmartMissingRequirement,
 } from './smartDependencies';
 
-export function normalizePackModIds(modIds: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of modIds) {
-    const id = raw.trim().toLowerCase();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    out.push(id);
-  }
-  return out;
-}
-
-function generatePackId(packs: ModPack[], name: string): string {
-  const base =
-    name
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'pack';
-  const existing = new Set(packs.map((p) => p.id));
-  if (!existing.has(base)) return base;
-  let i = 2;
-  while (existing.has(`${base}-${i}`)) i++;
-  return `${base}-${i}`;
-}
+export { normalizePackModIds };
 
 export function createModPack(
   packs: ModPack[],
@@ -42,7 +19,7 @@ export function createModPack(
   const cleanName = input.name.trim() || 'New Mod Pack';
   const cleanColor = input.color?.trim() || undefined;
   const pack: ModPack = {
-    id: generatePackId(packs, cleanName),
+    id: createCollectionId(packs, cleanName, 'pack'),
     name: cleanName,
     description: (input.description || '').trim(),
     modIds: normalizePackModIds(input.modIds),

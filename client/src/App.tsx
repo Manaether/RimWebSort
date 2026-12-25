@@ -1,35 +1,21 @@
-import { ProfilesModal } from './components/modals/ProfilesModal';
-import { SnapshotsModal } from './components/modals/SnapshotsModal';
 import { checkLaunch } from './services/frozenMods';
 import { localMetrics, type ToolId } from './services/localMetrics';
 import type { LaunchCheck } from '#shared';
-import { TexturesModal } from './components/modals/TexturesModal';
-import { FrozenModsModal } from './components/modals/FrozenModsModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { useModManager } from './hooks/useModManager';
 import { TopBar } from './components/TopBar';
 import { FilterBar } from './components/FilterBar';
 import { DualModWorkspace } from './components/DualModWorkspace';
-import { IssuesDrawer } from './components/modals/IssuesDrawer';
-import { SortPreviewModal } from './components/modals/SortPreviewModal';
-import { SaveConfigModal } from './components/modals/SaveConfigModal';
-import { ModListsModal } from './components/modals/ModListsModal';
-import { SavesModal } from './components/modals/SavesModal';
-import { RulesModal } from './components/modals/RulesModal';
-import { LogViewerModal } from './components/modals/LogViewerModal';
-import { DependencyGraphModal } from './components/modals/DependencyGraphModal';
-import { MultiplayerModal } from './components/modals/MultiplayerModal';
-import { UpdatesModal } from './components/modals/UpdatesModal';
-import { ModPacksModal } from './components/modals/ModPacksModal';
-import { AutoCategorizeModal } from './components/modals/AutoCategorizeModal';
-import { BisectModal } from './components/modals/BisectModal';
-import { WorkshopBrowserModal } from './components/modals/WorkshopBrowserModal';
-import { DownloadManagerModal } from './components/modals/DownloadManagerModal';
-import { SubscriptionSyncModal } from './components/modals/SubscriptionSyncModal';
-import { DashboardModal } from './components/modals/DashboardModal';
-import { SettingsModal } from './components/modals/SettingsModal';
-import { LaunchValidationModal } from './components/modals/LaunchValidationModal';
+import { DownloadQueueProvider } from './hooks/DownloadQueueProvider';
+import { isWorkshopTab } from './components/WorkshopNavigation';
+import type { GraphEvidence } from './components/modals/DependencyGraphModal';
+import {
+  AutoCategorizeModal, BisectModal, ConflictAnalyzerModal, DashboardModal, DependencyGraphModal, FrozenModsModal,
+  IssuesDrawer, LaunchValidationModal, LogViewerModal, ModalBoundary, ModListsModal, ModPacksModal,
+  MultiplayerModal, ProfilesModal, RulesModal, SaveConfigModal, SavesModal, SettingsModal,
+  SnapshotsModal, SortPreviewModal, TexturesModal, UpdatesModal, WorkshopModal, type UpdatesView,
+} from './components/modals/lazyModals';
 import { evaluateLaunchValidation, runLaunchAction } from './utils/launchValidation';
 import { DEFAULT_PROFILE_ID } from './utils/modGroups';
 
@@ -39,11 +25,22 @@ type ActiveModal =
   | { kind: 'frozen'; modKey?: string }
   | { kind: 'launch'; check?: LaunchCheck; copyError?: string }
   | { kind: 'waiting'; message: string }
-  | { kind: Exclude<ToolId, 'issues' | 'frozen' | 'launch'> };
+  | { kind: 'updates'; view?: UpdatesView }
+  | { kind: 'sort' | 'conflicts'; focusId?: string }
+  | { kind: 'graph'; evidence?: GraphEvidence }
+  | { kind: 'textures'; storage?: boolean }
+  | { kind: Exclude<ToolId, 'issues' | 'frozen' | 'launch' | 'updates' | 'sort' | 'conflicts' | 'graph' | 'textures'> };
 
-export const App: React.FC = () => {
+export const App: React.FC = () => (
+  <DownloadQueueProvider>
+    <Workspace />
+  </DownloadQueueProvider>
+);
+
+const Workspace: React.FC = () => {
   const mgr = useModManager();
   const [modal, setModal] = useState<ActiveModal>(null);
+  const [dismissedConflicts, setDismissedConflicts] = useState(() => new Set<string>());
   const tool = modal?.kind;
   useEffect(() => {
     if (tool && tool !== 'waiting') localMetrics.record(tool);
@@ -231,10 +228,9 @@ export const App: React.FC = () => {
         onOpenCategorize={() => setModal({ kind: 'categorize' })}
         onOpenLogs={() => setModal({ kind: 'logs' })}
         onOpenGraph={() => setModal({ kind: 'graph' })}
+        onOpenConflicts={() => setModal({ kind: 'conflicts' })}
         onOpenMultiplayer={() => setModal({ kind: 'multiplayer' })}
-        onOpenWorkshop={() => setModal({ kind: 'workshop' })}
-        onOpenDownloads={() => setModal({ kind: 'downloads' })}
-        onOpenSync={() => setModal({ kind: 'sync' })}
+        onOpenWorkshop={kind => setModal({ kind })}
         onOpenDashboard={() => setModal({ kind: 'dashboard' })}
         onOpenTextures={() => setModal({ kind: 'textures' })}
         onOpenFrozen={() => setModal({ kind: 'frozen' })}
@@ -305,280 +301,297 @@ export const App: React.FC = () => {
         onToast={mgr.showToast}
       />
 
-      {modal?.kind === 'issues' && mgr.diagnostics && (
-        <IssuesDrawer
-          // Remount when the entry filter changes: initialFilter only seeds state.
-          key={`issues-${modal.filter || 'all'}`}
-          diagnostics={mgr.diagnostics}
-          brokenFolders={mgr.brokenFolders}
-          initialFilter={modal.filter || 'all'}
-          onEnableMods={mgr.enableMods}
-          onDisableMods={mgr.disableMods}
-          onDismissReplacement={(modId) => {
-            const prev = mgr.userRules.ignoredReplacements || [];
-            if (!prev.includes(modId)) {
-              void mgr.updateUserRules({
-                ...mgr.userRules,
-                ignoredReplacements: [...prev, modId],
-              });
-            }
-          }}
-          onInspect={mgr.setInspectedId}
-          onRefresh={mgr.refreshAll}
-          onClose={() => setModal(null)}
-          onToast={mgr.showToast}
-        />
-      )}
+      <ModalBoundary key={isWorkshopTab(tool) ? 'workshop' : tool} onClose={() => setModal(null)}>
+        {modal?.kind === 'issues' && mgr.diagnostics && (
+          <IssuesDrawer
+            // Remount when the entry filter changes: initialFilter only seeds state.
+            key={`issues-${modal.filter || 'all'}`}
+            diagnostics={mgr.diagnostics}
+            brokenFolders={mgr.brokenFolders}
+            initialFilter={modal.filter || 'all'}
+            onEnableMods={mgr.enableMods}
+            onDisableMods={mgr.disableMods}
+            onDismissReplacement={(modId) => {
+              const prev = mgr.userRules.ignoredReplacements || [];
+              if (!prev.includes(modId)) {
+                void mgr.updateUserRules({
+                  ...mgr.userRules,
+                  ignoredReplacements: [...prev, modId],
+                });
+              }
+            }}
+            onInspect={mgr.setInspectedId}
+            onRefresh={mgr.refreshAll}
+            onClose={() => setModal(null)}
+            onToast={mgr.showToast}
+          />
+        )}
 
-      {modal?.kind === 'sort' && mgr.settings && (
-        <SortPreviewModal
-          activeIds={mgr.activeIds}
-          initialTieBreaker={mgr.settings.tieBreaker}
-          pinnedIds={[...mgr.pinnedIds]}
-          onApply={(sortedIds) => {
-            mgr.commitActiveIds(sortedIds);
-            mgr.showToast('success', 'Applied topological load order');
-          }}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'sort' && mgr.settings && (
+          <SortPreviewModal
+            activeIds={mgr.activeIds}
+            initialTieBreaker={mgr.settings.tieBreaker}
+            pinnedIds={[...mgr.pinnedIds]}
+            catalogById={mgr.catalogById}
+            initialFocusId={modal.focusId}
+            onApply={mgr.applySort}
+            onUndoRuleChange={mgr.undoSortRules}
+            onOpenGraph={ids => setModal({ kind: 'graph', evidence: { type: 'cycle', ids } })}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'save' && (
-        <SaveConfigModal
-          activeIds={mgr.activeIds}
-          savedConfig={mgr.savedConfig}
-          catalogById={mgr.catalogById}
-          onConfirmSave={async () => {
-            await mgr.saveModsConfigNow();
-          }}
-          onRestored={(cfg) => {
-            mgr.setSavedConfig(cfg);
-            mgr.commitActiveIds(cfg.activeMods);
-            mgr.showToast('success', 'Restored backup to ModsConfig.xml');
-          }}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'save' && (
+          <SaveConfigModal
+            activeIds={mgr.activeIds}
+            savedConfig={mgr.savedConfig}
+            catalogById={mgr.catalogById}
+            onConfirmSave={async () => {
+              await mgr.saveModsConfigNow();
+            }}
+            onRestored={(cfg) => {
+              mgr.setSavedConfig(cfg);
+              mgr.commitActiveIds(cfg.activeMods);
+              mgr.showToast('success', 'Restored backup to ModsConfig.xml');
+            }}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'waiting' && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/65 text-sm text-white" role="status">
-          {modal.message}
-        </div>
-      )}
-      {modal?.kind === 'profiles' && <ProfilesModal {...restoreProps} profileId={mgr.playthroughId} />}
-      {modal?.kind === 'snapshots' && <SnapshotsModal {...restoreProps} gameVersion={mgr.gameVersion.full} />}
+        {modal?.kind === 'waiting' && (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/65 text-sm text-white" role="status">
+            {modal.message}
+          </div>
+        )}
+        {modal?.kind === 'profiles' && <ProfilesModal {...restoreProps} profileId={mgr.playthroughId} />}
+        {modal?.kind === 'snapshots' && <SnapshotsModal {...restoreProps} gameVersion={mgr.gameVersion.full} />}
 
-      {modal?.kind === 'modlists' && (
-        <ModListsModal
-          modLists={mgr.modLists}
-          activeIds={mgr.activeIds}
-          catalogById={mgr.catalogById}
-          savedConfig={mgr.savedConfig}
-          currentGameVersion={mgr.gameVersion.full}
-          diagnostics={mgr.diagnostics}
-          onUpdateLists={mgr.setModLists}
-          onLoadList={(ids, name) => {
-            const matched = mgr.modLists.find(
-              (l) => l.name === name && l.activeMods.length === ids.length
-            );
-            if (mgr.playthroughId === DEFAULT_PROFILE_ID) mgr.setActiveProfileId(matched?.id || DEFAULT_PROFILE_ID);
-            mgr.commitActiveIds(ids);
-            mgr.showToast('info', `Loaded "${name}" (${ids.length} mods)`);
-          }}
-          onClose={() => setModal(null)}
-          onToast={mgr.showToast}
-        />
-      )}
+        {modal?.kind === 'modlists' && (
+          <ModListsModal
+            modLists={mgr.modLists}
+            activeIds={mgr.activeIds}
+            catalogById={mgr.catalogById}
+            savedConfig={mgr.savedConfig}
+            currentGameVersion={mgr.gameVersion.full}
+            diagnostics={mgr.diagnostics}
+            onUpdateLists={mgr.setModLists}
+            onLoadList={(ids, name) => {
+              const matched = mgr.modLists.find(
+                (l) => l.name === name && l.activeMods.length === ids.length
+              );
+              if (mgr.playthroughId === DEFAULT_PROFILE_ID) mgr.setActiveProfileId(matched?.id || DEFAULT_PROFILE_ID);
+              mgr.commitActiveIds(ids);
+              mgr.showToast('info', `Loaded "${name}" (${ids.length} mods)`);
+            }}
+            onClose={() => setModal(null)}
+            onToast={mgr.showToast}
+          />
+        )}
 
-      {modal?.kind === 'saves' && (
-        <SavesModal
-          catalogById={mgr.catalogById}
-          activeIds={mgr.activeIds}
-          currentGameVersion={mgr.gameVersion.full}
-          diagnostics={mgr.diagnostics}
-          onLoadSaveMods={(ids, name) => {
-            mgr.commitActiveIds(ids);
-            mgr.showToast('info', `Loaded save "${name}" (${ids.length} mods)`);
-          }}
-          onToast={mgr.showToast}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'saves' && (
+          <SavesModal
+            catalogById={mgr.catalogById}
+            activeIds={mgr.activeIds}
+            currentGameVersion={mgr.gameVersion.full}
+            diagnostics={mgr.diagnostics}
+            onLoadSaveMods={(ids, name) => {
+              mgr.commitActiveIds(ids);
+              mgr.showToast('info', `Loaded save "${name}" (${ids.length} mods)`);
+            }}
+            onToast={mgr.showToast}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'rules' && (
-        <RulesModal
-          userRules={mgr.userRules}
-          rimSortDbStatus={mgr.rimSortDbStatus}
-          catalogById={mgr.catalogById}
-          onSaveUserRules={mgr.updateUserRules}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'rules' && (
+          <RulesModal
+            userRules={mgr.userRules}
+            rimSortDbStatus={mgr.rimSortDbStatus}
+            catalogById={mgr.catalogById}
+            onSaveUserRules={mgr.updateUserRules}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'logs' && (
-        <LogViewerModal
-          onInspectMod={mgr.setInspectedId}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'logs' && (
+          <LogViewerModal
+            onInspectMod={mgr.setInspectedId}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'graph' && (
-        <DependencyGraphModal
-          activeIds={mgr.activeIds}
-          focusIds={[...mgr.selectedActive, ...mgr.selectedInactive]}
-          onInspect={mgr.setInspectedId}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'conflicts' && (
+          <ConflictAnalyzerModal
+            activeIds={mgr.activeIds}
+            catalogById={mgr.catalogById}
+            initialFocusId={modal.focusId}
+            dismissed={dismissedConflicts}
+            onToggleDismissed={id => setDismissedConflicts(prev => {
+              const next = new Set(prev);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })}
+            onOpenGraph={(ids, key) => setModal({ kind: 'graph', evidence: { type: 'conflict', ids, key } })}
+            onInspect={id => { mgr.setInspectedId(id); setModal(null); }}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'multiplayer' && (
-        <MultiplayerModal
-          activeIds={mgr.activeIds}
-          catalogById={mgr.catalogById}
-          onInspect={mgr.setInspectedId}
-          onEnableMods={mgr.enableMods}
-          onDisableMods={mgr.disableMods}
-          onApplyOrder={mgr.commitActiveIds}
-          onToast={mgr.showToast}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'graph' && (
+          <DependencyGraphModal
+            activeIds={mgr.activeIds}
+            focusIds={modal.evidence?.ids ?? [...mgr.selectedActive, ...mgr.selectedInactive]}
+            evidence={modal.evidence}
+            onExplain={focusId => setModal({ kind: 'sort', focusId })}
+            onAnalyze={focusId => setModal({ kind: 'conflicts', focusId })}
+            onInspect={mgr.setInspectedId}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'frozen' && (
-        <FrozenModsModal
-          mods={mgr.mods}
-          activeIds={mgr.activeIds}
-          initialModKey={modal.modKey}
-          onRefresh={mgr.refreshAll}
-          onClose={() => setModal(null)}
-          onToast={mgr.showToast}
-        />
-      )}
+        {modal?.kind === 'multiplayer' && (
+          <MultiplayerModal
+            activeIds={mgr.activeIds}
+            catalogById={mgr.catalogById}
+            onInspect={mgr.setInspectedId}
+            onEnableMods={mgr.enableMods}
+            onDisableMods={mgr.disableMods}
+            onApplyOrder={mgr.commitActiveIds}
+            onToast={mgr.showToast}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'textures' && (
-        <TexturesModal
-          mods={mgr.mods}
-          activeIds={mgr.activeIds}
-          catalog={mgr.catalogById}
-          onRefresh={mgr.refreshAll}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'frozen' && (
+          <FrozenModsModal
+            mods={mgr.mods}
+            activeIds={mgr.activeIds}
+            initialModKey={modal.modKey}
+            onRefresh={mgr.refreshAll}
+            onClose={() => setModal(null)}
+            onToast={mgr.showToast}
+          />
+        )}
 
-      {modal?.kind === 'dashboard' && (
-        <DashboardModal
-          catalogById={mgr.catalogById}
-          activeIds={mgr.activeIds}
-          brokenFolderCount={mgr.brokenFolders.length}
-          diagnostics={mgr.diagnostics}
-          onClose={() => setModal(null)}
-          onOpenIssues={(filter) => setModal({ kind: 'issues', filter })}
-          onOpenGraph={() => setModal({ kind: 'graph' })}
-          onOpenSort={() => setModal({ kind: 'sort' })}
-          onOpenUpdates={() => setModal({ kind: 'updates' })}
-          onOpenTextures={() => setModal({ kind: 'textures' })}
-        />
-      )}
+        {modal?.kind === 'textures' && (
+          <TexturesModal
+            initialStorage={modal.storage}
+            mods={mgr.mods}
+            activeIds={mgr.activeIds}
+            catalog={mgr.catalogById}
+            onRefresh={mgr.refreshAll}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'bisect' && (
-        <BisectModal
-          bisect={mgr.bisect}
-          activeIds={mgr.activeIds}
-          catalogById={mgr.catalogById}
-          onUpdateBisect={mgr.setBisect}
-          onApplyBatch={async (ids, launch) => {
-            mgr.commitActiveIds(ids);
-            if (launch) await checkAndLaunch(ids);
-          }}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'dashboard' && (
+          <DashboardModal
+            catalogById={mgr.catalogById}
+            activeIds={mgr.activeIds}
+            brokenFolderCount={mgr.brokenFolders.length}
+            diagnostics={mgr.diagnostics}
+            onClose={() => setModal(null)}
+            onOpenIssues={(filter) => setModal({ kind: 'issues', filter })}
+            onOpenGraph={() => setModal({ kind: 'graph' })}
+            onOpenConflicts={() => setModal({ kind: 'conflicts' })}
+            onOpenSort={() => setModal({ kind: 'sort' })}
+            onOpenUpdates={(view) => setModal({ kind: 'updates', view })}
+            onOpenStorage={() => setModal({ kind: 'textures', storage: true })}
+          />
+        )}
 
-      {modal?.kind === 'updates' && (
-        <UpdatesModal
-          activeSet={mgr.activeSet}
-          catalogById={mgr.catalogById}
-          onInspect={mgr.setInspectedId}
-          onRefresh={mgr.refreshAll}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'bisect' && (
+          <BisectModal
+            bisect={mgr.bisect}
+            activeIds={mgr.activeIds}
+            catalogById={mgr.catalogById}
+            onUpdateBisect={mgr.setBisect}
+            onApplyBatch={async (ids, launch) => {
+              mgr.commitActiveIds(ids);
+              if (launch) await checkAndLaunch(ids);
+            }}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'packs' && (
-        <ModPacksModal
-          packs={mgr.modPacks}
-          groups={mgr.activeProfileGroups}
-          gameVersion={mgr.gameVersion.full}
-          activeIds={mgr.activeIds}
-          selectedIds={[...mgr.selectedActive, ...mgr.selectedInactive]}
-          catalogById={mgr.catalogById}
-          modMeta={mgr.modMeta}
-          onSavePacks={mgr.saveModPacks}
-          onApplyActiveIds={(ids, toastText) => {
-            mgr.commitActiveIds(ids);
-            mgr.showToast('success', toastText);
-          }}
-          onClose={() => setModal(null)}
-          onToast={mgr.showToast}
-        />
-      )}
+        {modal?.kind === 'updates' && (
+          <UpdatesModal
+            initialView={modal.view}
+            activeSet={mgr.activeSet}
+            catalogById={mgr.catalogById}
+            onInspect={mgr.setInspectedId}
+            onRefresh={mgr.refreshAll}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'categorize' && (
-        <AutoCategorizeModal
-          mods={mgr.mods}
-          activeSet={mgr.activeSet}
-          selectedIds={[...mgr.selectedActive, ...mgr.selectedInactive]}
-          modMeta={mgr.modMeta}
-          onBatchUpdateModMeta={mgr.batchUpdateModMeta}
-          onToast={mgr.showToast}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'packs' && (
+          <ModPacksModal
+            packs={mgr.modPacks}
+            groups={mgr.activeProfileGroups}
+            gameVersion={mgr.gameVersion.full}
+            activeIds={mgr.activeIds}
+            selectedIds={[...mgr.selectedActive, ...mgr.selectedInactive]}
+            catalogById={mgr.catalogById}
+            modMeta={mgr.modMeta}
+            onSavePacks={mgr.saveModPacks}
+            onApplyActiveIds={(ids, toastText) => {
+              mgr.commitActiveIds(ids);
+              mgr.showToast('success', toastText);
+            }}
+            onClose={() => setModal(null)}
+            onToast={mgr.showToast}
+          />
+        )}
 
-      {modal?.kind === 'launch' && launchReport && (
-        <LaunchValidationModal
-          copyIssues={modal.check?.issues ?? []}
-          copyError={modal.copyError}
-          onReviewCopies={() => setModal({ kind: 'frozen' })}
-          report={launchReport}
-          catalogById={mgr.catalogById}
-          onSaveAndLaunch={() => launchReviewed('save_and_launch')}
-          onLaunchSaved={() => launchReviewed('launch_saved')}
-          onReviewIssues={() => setModal({ kind: 'issues', filter: 'errors' })}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'categorize' && (
+          <AutoCategorizeModal
+            mods={mgr.mods}
+            activeSet={mgr.activeSet}
+            selectedIds={[...mgr.selectedActive, ...mgr.selectedInactive]}
+            modMeta={mgr.modMeta}
+            onBatchUpdateModMeta={mgr.batchUpdateModMeta}
+            onToast={mgr.showToast}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'workshop' && (
-        <WorkshopBrowserModal
-          installedWorkshopIds={installedWorkshopIds}
-          onClose={() => setModal(null)}
-          onToast={mgr.showToast}
-        />
-      )}
+        {modal?.kind === 'launch' && launchReport && (
+          <LaunchValidationModal
+            copyIssues={modal.check?.issues ?? []}
+            copyError={modal.copyError}
+            onReviewCopies={() => setModal({ kind: 'frozen' })}
+            report={launchReport}
+            catalogById={mgr.catalogById}
+            onSaveAndLaunch={() => launchReviewed('save_and_launch')}
+            onLaunchSaved={() => launchReviewed('launch_saved')}
+            onReviewIssues={() => setModal({ kind: 'issues', filter: 'errors' })}
+            onClose={() => setModal(null)}
+          />
+        )}
 
-      {modal?.kind === 'downloads' && (
-        <DownloadManagerModal onClose={() => setModal(null)} />
-      )}
+        {isWorkshopTab(tool) && (
+          <WorkshopModal
+            active={tool}
+            onSelect={kind => setModal({ kind })}
+            installedWorkshopIds={installedWorkshopIds}
+            onClose={() => setModal(null)}
+            onToast={mgr.showToast}
+          />
+        )}
 
-      {modal?.kind === 'sync' && (
-        <SubscriptionSyncModal
-          onClose={() => setModal(null)}
-          onToast={mgr.showToast}
-        />
-      )}
-
-      {modal?.kind === 'settings' && mgr.settings && (
-        <SettingsModal
-          settings={mgr.settings}
-          gitCheckout={mgr.gitCheckout}
-          onSaved={async (next) => {
-            mgr.setSettings(next);
-            await mgr.refreshAll();
-          }}
-          onClose={() => setModal(null)}
-        />
-      )}
+        {modal?.kind === 'settings' && mgr.settings && (
+          <SettingsModal
+            settings={mgr.settings}
+            gitCheckout={mgr.gitCheckout}
+            onSaved={async (next) => {
+              mgr.setSettings(next);
+              await mgr.refreshAll();
+            }}
+            onClose={() => setModal(null)}
+          />
+        )}
+      </ModalBoundary>
 
       {mgr.toast && (
         <div

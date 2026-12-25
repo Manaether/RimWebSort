@@ -189,11 +189,45 @@ export interface DiagnosticsResult {
   replacementsByMod: Record<string, ReplacementHint>;
 }
 
+export type ContentConflictKind = 'definition' | 'texture' | 'assembly' | 'patch';
+
+export interface ContentConflict {
+  kind: ContentConflictKind;
+  key: string;
+  severity: 'warning' | 'info';
+  reason: string;
+  /** Active package IDs in draft order, with paths relative to their mod folder. */
+  participants: { id: string; files: string[] }[];
+  likelyWinner?: string;
+}
+
+export interface ContentConflictReport {
+  conflicts: ContentConflict[];
+  scannedMods: number;
+  scannedFiles: number;
+  warnings: string[];
+  truncated: boolean;
+}
+
+export type SortConstraintSource = 'builtin' | 'aboutXml' | 'rimSortDb' | 'community' | 'rimSortUser' | 'local';
+export type LocalSortRule =
+  | { modId: string; field: 'loadAfter' | 'loadBefore'; target: string }
+  | { modId: string; field: 'loadTop' | 'loadBottom' };
+
+export interface SortConstraint {
+  before: string;
+  after: string;
+  source: SortConstraintSource;
+  reason: string;
+  editable?: LocalSortRule;
+}
+
 export interface SortMovement {
   packageIdLower: string;
   name: string;
   fromIndex: number;
   toIndex: number;
+  explanation?: string;
 }
 
 export interface SortLockConflict {
@@ -207,6 +241,7 @@ export interface SortLockConflict {
 }
 
 export interface SortPreviewResult {
+  constraints?: SortConstraint[];
   sortedIds: string[];
   moved: SortMovement[];
   cycles: string[][];

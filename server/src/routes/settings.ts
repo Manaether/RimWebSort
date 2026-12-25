@@ -1,6 +1,7 @@
 import { userRulesSchema, modMetaSchema, modGroupSchema } from '../services/editorSchemas.js';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import { isDeepStrictEqual } from 'node:util';
 import { parseBody } from './parseBody.js';
 import type { RouteContext } from '../services/catalog.js';
 import { LAUNCH_MODES, SORT_OPTIONS } from '#shared';
@@ -10,11 +11,17 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
     res.json(store.getUserRules());
   });
 
+  const saveRulesSchema = userRulesSchema.extend({ expected: userRulesSchema.optional() });
   router.put('/user-rules', (req: Request, res: Response) => {
-    const data = parseBody(userRulesSchema, req.body, res);
+    const data = parseBody(saveRulesSchema, req.body, res);
     if (!data) return;
-    store.saveUserRules(data);
-    res.json(data);
+    const { expected, ...rules } = data;
+    if (expected && !isDeepStrictEqual(store.getUserRules(), expected)) {
+      res.status(409).json({ error: 'Local rules changed in another session. Reload before editing rules.' });
+      return;
+    }
+    store.saveUserRules(rules);
+    res.json(rules);
   });
 
   router.get('/mod-meta', (_req: Request, res: Response) => {

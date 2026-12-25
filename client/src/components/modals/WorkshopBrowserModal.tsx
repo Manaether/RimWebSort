@@ -1,20 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, Loader2, Search, Star } from 'lucide-react';
-import type { WorkshopBrowseResponse, WorkshopModSummary } from '#shared';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Loader2, Search, Star } from 'lucide-react';
+import type { WorkshopBrowseResponse, WorkshopDownloadStatus, WorkshopModSummary } from '#shared';
 import { makeSteamWebUrl } from '#shared';
 import { api, ApiError } from '../../api';
 import { formatBytes } from '../../utils/format';
-import { ModalShell } from './ModalShell';
+import type { DownloadQueue } from '../../hooks/useDownloadQueue';
+import { DOWNLOAD_STATUS_LABEL } from '../../services/downloadQueue';
 
-type SortKey = 'relevance' | 'subscribers' | 'rating' | 'updated' | 'size';
-
-const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+const SORT_OPTIONS = [
   { key: 'relevance', label: 'Relevance' },
   { key: 'subscribers', label: 'Most subscribed' },
   { key: 'rating', label: 'Highest rated' },
   { key: 'updated', label: 'Recently updated' },
   { key: 'size', label: 'Smallest download' },
-];
+] as const;
+type SortKey = typeof SORT_OPTIONS[number]['key'];
 
 const SUBSCRIBED_STORAGE_KEY = 'rimwebsort-workshop-subscribed';
 
@@ -56,17 +56,26 @@ function sortResults(items: WorkshopModSummary[], sort: SortKey): WorkshopModSum
   }
 }
 
-export function WorkshopSubscriptionAction({ installed, subscribed, busy, onSubscribe }: {
+export function WorkshopSubscriptionAction({ installed, subscribed, busy, onSubscribe, status, onQueue }: {
   installed: boolean;
   subscribed: boolean;
   busy: boolean;
   onSubscribe: () => void;
+  status?: WorkshopDownloadStatus;
+  onQueue?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-1.5 mt-2">
+    <div className="flex flex-wrap items-center gap-1.5 mt-2">
       {installed && (
         <span className="rounded-full px-2 py-0.5 text-[10px] font-medium"
           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>Installed</span>
+      )}
+      {!installed && onQueue && (
+        <button type="button" className="tool-button" onClick={onQueue}
+          title={status ? 'Open downloads' : 'Add to Downloads without subscribing or starting the download'}>
+          <DownloadCloud size={14} />
+          {status ? DOWNLOAD_STATUS_LABEL[status] : 'Add to queue'}
+        </button>
       )}
       <button className="tool-button outlined ml-auto" disabled={busy || subscribed} onClick={onSubscribe}>
         {busy && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -78,13 +87,15 @@ export function WorkshopSubscriptionAction({ installed, subscribed, busy, onSubs
 
 interface WorkshopBrowserModalProps {
   installedWorkshopIds: Set<string>;
-  onClose: () => void;
+  queue: DownloadQueue;
+  onOpenDownloads: () => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
 }
 
 export const WorkshopBrowserModal: React.FC<WorkshopBrowserModalProps> = ({
   installedWorkshopIds,
-  onClose,
+  queue,
+  onOpenDownloads,
   onToast,
 }) => {
   const [search, setSearch] = useState('');
@@ -94,65 +105,65 @@ export const WorkshopBrowserModal: React.FC<WorkshopBrowserModalProps> = ({
   const [sort, setSort] = useState<SortKey>('relevance');
   const [subscribedIds, setSubscribedIds] = useState<Set<string>>(loadSubscribedIds);
   const [subscribing, setSubscribing] = useState<Set<string>>(new Set());
-  const requestSeq = useRef(0);
+  const searchRequest = useRef<AbortController | null>(null);
   const pendingMarksRef = useRef<Set<string>>(new Set());
 
   const browse = useCallback(async (query: string, page: number) => {
-    const seq = ++requestSeq.current;
+    searchRequest.current?.abort();
+    const request = new AbortController();
+    searchRequest.current = request;
     setLoading(true);
     setError(null);
     try {
-      const response = await api.workshopBrowse(query, page);
-      if (seq !== requestSeq.current) return;
+      const response = await api.workshopBrowse(query, page, request.signal);
+      if (request.signal.aborted) return;
       setData(response);
       if (!response.results.length) setError('No mods matched this search.');
     } catch (err) {
-      if (seq !== requestSeq.current) return;
+      if (request.signal.aborted) return;
       const message =
         err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Steam Workshop browse failed';
       setError(message);
       setData(null);
     } finally {
-      if (seq === requestSeq.current) setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void browse('', 1);
+    return () => searchRequest.current?.abort();
   }, [browse]);
 
   // Real subscription state comes from Steam; localStorage only caches the last
   // known set and covers optimistic marks between refreshes.
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
     void (async () => {
       try {
-        const response = await api.workshopSubscribed();
-        if (cancelled || !response.ok) return;
+        const response = await api.workshopSubscribed(request.signal);
+        if (request.signal.aborted || !response.ok) return;
         // Optimistic marks added while the fetch was in flight survive; the
         // stale localStorage cache does not.
         const marked = new Set(pendingMarksRef.current);
         pendingMarksRef.current.clear();
-        setSubscribedIds(prev => {
-          const merged = mergeSubscribedIds(response.ids, marked);
-          localStorage.setItem(SUBSCRIBED_STORAGE_KEY, JSON.stringify([...merged]));
-          return merged;
-        });
+        setSubscribedIds(mergeSubscribedIds(response.ids, marked));
       } catch {
         // Steam unreachable — local markers stay as fallback.
       }
     })();
-    return () => { cancelled = true; };
+    return () => request.abort();
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SUBSCRIBED_STORAGE_KEY, JSON.stringify([...subscribedIds]));
+    } catch { /* The in-memory view still works when storage is full or disabled. */ }
+  }, [subscribedIds]);
 
   const markSubscribed = (id: string) => {
     pendingMarksRef.current.add(id);
-    setSubscribedIds(prev => {
-      const next = new Set(prev);
-      next.add(id);
-      localStorage.setItem(SUBSCRIBED_STORAGE_KEY, JSON.stringify([...next]));
-      return next;
-    });
+    setSubscribedIds(prev => new Set(prev).add(id));
   };
 
   const handleSubscribe = async (item: WorkshopModSummary) => {
@@ -175,19 +186,10 @@ export const WorkshopBrowserModal: React.FC<WorkshopBrowserModalProps> = ({
 
   const page = data?.query.page ?? 1;
   const totalPages = data?.query.totalPages ?? 0;
-  const visible = data ? sortResults(data.results, sort) : [];
+  const visible = useMemo(() => data ? sortResults(data.results, sort) : [], [data, sort]);
 
   return (
-    <ModalShell
-      title="Steam Workshop browser"
-      subtitle={
-        data
-          ? `${data.query.totalCount} results · page ${page}${totalPages ? ` of ${totalPages}` : ''}`
-          : 'Search the RimWorld Workshop without leaving RimWebSort'
-      }
-      maxWidth="max-w-5xl"
-      onClose={onClose}
-    >
+    <>
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <form
           className="flex items-center gap-2 flex-1 min-w-[240px]"
@@ -234,7 +236,9 @@ export const WorkshopBrowserModal: React.FC<WorkshopBrowserModalProps> = ({
             ))}
           </select>
         </label>
-        <span className="text-[10px] text-[var(--text-muted)]">Sorting applies to the current page only.</span>
+        <span className="text-[11px] text-[var(--text-muted)]">
+          {data && `${data.query.totalCount} results · `}Sort applies to this page only.
+        </span>
       </div>
 
       {error && (
@@ -259,6 +263,7 @@ export const WorkshopBrowserModal: React.FC<WorkshopBrowserModalProps> = ({
             const installed = installedWorkshopIds.has(item.workshopId);
             const subscribed = subscribedIds.has(item.workshopId);
             const busy = subscribing.has(item.workshopId);
+            const status = queue.entries[item.workshopId]?.status;
             return (
               <article
                 key={item.workshopId}
@@ -306,6 +311,12 @@ export const WorkshopBrowserModal: React.FC<WorkshopBrowserModalProps> = ({
                     installed={installed}
                     subscribed={subscribed}
                     busy={busy}
+                    status={status}
+                    onQueue={() => {
+                      if (status) return onOpenDownloads();
+                      queue.addIds([item.workshopId], { [item.workshopId]: item.title });
+                      onToast('info', 'Added to Downloads. Start the download when ready.');
+                    }}
                     onSubscribe={() => void handleSubscribe(item)}
                   />
                 </div>
@@ -318,16 +329,16 @@ export const WorkshopBrowserModal: React.FC<WorkshopBrowserModalProps> = ({
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-2 mt-3">
           <button className="tool-button" disabled={loading || page <= 1}
-            onClick={() => void browse(search.trim(), page - 1)} aria-label="Previous page">
+            onClick={() => void browse(data?.query.search ?? '', page - 1)} aria-label="Previous page">
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
           <span className="text-xs tabular-nums text-[var(--text-secondary)]">Page {page} / {totalPages}</span>
           <button className="tool-button" disabled={loading || page >= totalPages}
-            onClick={() => void browse(search.trim(), page + 1)} aria-label="Next page">
+            onClick={() => void browse(data?.query.search ?? '', page + 1)} aria-label="Next page">
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
-    </ModalShell>
+    </>
   );
 };

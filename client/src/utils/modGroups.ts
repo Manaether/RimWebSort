@@ -1,4 +1,5 @@
 import type { ModGroup, ModGroupsByProfile } from '#shared';
+import { createCollectionId, normalizeModIds } from './modIds';
 
 export const DEFAULT_PROFILE_ID = 'default';
 
@@ -6,35 +7,6 @@ export type ModListRenderRow =
   | { kind: 'group'; group: ModGroup; visibleCount: number; totalCount: number }
   | { kind: 'ungrouped'; visibleCount: number; totalCount: number }
   | { kind: 'mod'; idLower: string; groupId?: string };
-
-function normalizeModIds(modIds?: readonly string[]): string[] {
-  if (!modIds || modIds.length === 0) return [];
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of modIds) {
-    const id = raw.trim().toLowerCase();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    result.push(id);
-  }
-  return result;
-}
-
-function generateGroupId(groups: ModGroup[], name: string): string {
-  const base =
-    name
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'group';
-  const existing = new Set(groups.map((g) => g.id));
-  if (!existing.has(base)) return base;
-  let suffix = 2;
-  while (existing.has(`${base}-${suffix}`)) {
-    suffix++;
-  }
-  return `${base}-${suffix}`;
-}
 
 export function getProfileGroups(
   all: ModGroupsByProfile,
@@ -70,7 +42,7 @@ export function createGroup(
         });
 
   const nextGroup: ModGroup = {
-    id: generateGroupId(groups, cleanName),
+    id: createCollectionId(groups, cleanName, 'group'),
     name: cleanName,
     ...(color ? { color } : {}),
     collapsed: false,

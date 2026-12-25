@@ -62,6 +62,40 @@ Drag active rows within the load order to reorder them or into Inactive to
 disable them. Dragging a selected row across panels moves the visible selection.
 Use Ctrl+Z to undo the change.
 
+## Checking conflicts and explaining load order
+
+Open **Diagnostics → Conflict analyzer** to scan the active draft. This read-only scan compares XML definition type and name, texture paths across PNG and DDS files, DLL filenames and matching patch targets. Select a finding to see the mods in draft order and their relative file paths. Search by mod, filename or target. **Dismiss for this session** hides a reviewed finding until you restore it under **Dismissed** or reload the page.
+
+Shared files may be intentional. The analyzer predicts a likely texture override when the order is clear. It cannot prove which DLL runs or whether conditional patches execute. Check **Scan limitations** for unavailable folders, ambiguous copies, skipped files and truncated results. Scans are bounded to 400,000 directory entries, 500,000 targets, 4 MiB per XML file, 256 MiB of XML data and 2,000 findings.
+
+**Sort → Moves** shows old and new positions and what affected each move. Open **Rule sources** to search the ordering constraints, including built-in priorities, metadata, community rules and local overrides. More than one source can require the same order.
+
+1. Expand an ordering cycle to see each step and its sources. **Locate mods in graph** highlights the participants. Orange arrows show the order required by the cycle. Dependency arrows point from a mod to its requirement.
+2. Choose **Preview without rule** for an editable local rule. Review the recalculated order, remaining cycles and pin conflicts. **Undo**, **Restore all** and **Cancel** leave saved rules unchanged.
+3. **Remove rules and apply order** saves the selected rule removals and updates the draft. Saving the draft to `ModsConfig.xml` remains a separate action. To undo the most recent rule change, reopen **Sort → Restore previous local rules** before reloading or editing rules again. Use the workspace Undo action separately for the draft order.
+
+Select an active node in **Diagnostics → Dependency graph** to open its rules or scan for file conflicts involving that mod.
+
+## Workshop
+
+Open **Workshop** in the top bar. The three tabs share a download queue for the current browser session.
+
+- **Browse** lets you search, sort the current page and view mods on Steam. **Add to queue** only stages an item. **Subscribe** changes your Steam subscriptions. Switching tabs preserves your search.
+- **Subscriptions** compares subscriptions with Workshop folders. Review missing files and leftover folders, then start pending downloads if needed. **Re-check** refreshes the comparison.
+- **Downloads** accepts Workshop IDs and shows queued items, progress, failures and completed installations. Click **Download** to start queued items. Retry one failure or all failures. High priority can suspend other Steam downloads.
+
+Close the dialog to keep working. The top bar shows outstanding downloads and opens the queue directly. Progress checks continue while the app stays open. Reloading or closing the page clears the local queue. Steam may continue downloads it already accepted.
+
+## Local usage and reliability
+
+Open **Library → Dashboard → Local usage & reliability** and choose **Enable local metrics**. Collection starts then and is off by default. Each browser profile and app address keeps separate counters.
+
+- **Tool opens and action attempts** counts visits to tools, the Player Sync tab, Run attempts and drag-and-drop actions. A canceled preview still counts as an open.
+- **API requests** groups calls by operation and shows failures, average time and slowest time in milliseconds. Background checks and polling count here. A rejected request or a response with `ok: false` counts as a failure. Canceled requests are excluded.
+- **Reset counts** starts a fresh measurement period. **Turn off & clear** deletes the counters and stops recording.
+
+The browser stores only the start time and aggregate counters in local storage. RimWebSort sends no metrics anywhere. The counters omit mod names, paths, search terms, identifiers, payloads and error messages. They measure request time and cannot diagnose slow graph rendering or identify the cause of an error on their own.
+
 ## Portable modpacks
 
 Open **Lists & saves → Mod packs** and use **Export draft** for the current
@@ -160,6 +194,12 @@ with a corresponding PNG. Keep these records for cleanup. If a Workshop update
 changes PNGs, remove the generated DDS files and optimize again.
 
 ## Development
+
+### Measuring graph performance
+
+With Vite running, open [the synthetic graph benchmark](http://127.0.0.1:5173/bench/graph.html) in a foreground tab at least 1400 × 960 pixels. It uses 960 generated mods and local artwork. The page reports median and 95th-percentile frame intervals in milliseconds for pan and zoom with labels, artwork and edges varied independently. Compare runs using the same build mode, browser, viewport and hardware.
+
+### Project checks
 
 ```powershell
 npm.cmd run dev

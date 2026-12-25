@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useReport } from '../../hooks/useReport';
 import {
   Clock,
   HardDriveDownload,
@@ -15,12 +16,12 @@ import type {
   ModChangeKind,
   ModHistoryRecord,
   ModRecord,
-  ModUpdateReport,
 } from '../../types';
 import { formatBytes } from '../../utils/format';
 import { ModalShell } from './ModalShell';
 
 interface UpdatesModalProps {
+  initialView?: UpdatesView;
   activeSet: Set<string>;
   catalogById: Record<string, ModRecord>;
   onInspect: (idLower: string) => void;
@@ -29,6 +30,7 @@ interface UpdatesModalProps {
 }
 
 type UpdatesScopeTab = 'sinceLaunch' | 'sinceScan' | 'history';
+export type UpdatesView = { scope: Exclude<UpdatesScopeTab, 'history'>; filter?: ModChangeKind };
 
 const KIND_META: Record<
   ModChangeKind,
@@ -73,11 +75,7 @@ const KIND_META: Record<
 
 const KIND_FILTERS: Array<{ value: 'all' | ModChangeKind; label: string }> = [
   { value: 'all', label: 'All' },
-  { value: 'upstream_update', label: 'Upstream Updates' },
-  { value: 'local_edit', label: 'Local Edits' },
-  { value: 'generated_dds_only', label: 'Generated DDS Only' },
-  { value: 'installed', label: 'Installed' },
-  { value: 'removed', label: 'Removed' },
+  ...(Object.keys(KIND_META) as ModChangeKind[]).map(value => ({ value, label: KIND_META[value].label })),
 ];
 
 function formatDateTime(iso?: string): string {
@@ -102,63 +100,30 @@ function formatSizeDelta(entry: ModChangeEntry): string | null {
 }
 
 export const UpdatesModal: React.FC<UpdatesModalProps> = ({
+  initialView,
   activeSet,
   catalogById,
   onInspect,
   onRefresh,
   onClose,
 }) => {
-  const [report, setReport] = useState<ModUpdateReport | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { report, loading, error: reportError, reload } = useReport(api.getModUpdates);
   const [rescanning, setRescanning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const error = scanError || reportError;
 
-  const [tab, setTab] = useState<UpdatesScopeTab>('sinceLaunch');
-  const [kindFilter, setKindFilter] = useState<'all' | ModChangeKind>('all');
+  const [tab, setTab] = useState<UpdatesScopeTab>(initialView?.scope ?? 'sinceLaunch');
+  const [kindFilter, setKindFilter] = useState<'all' | ModChangeKind>(initialView?.filter ?? 'all');
   const [search, setSearch] = useState('');
-
-  const loadUpdates = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await api.getModUpdates();
-      setReport(next);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    api
-      .getModUpdates()
-      .then((next) => {
-        if (!cancelled) setReport(next);
-      })
-      .catch((err) => {
-        if (!cancelled) setError((err as Error).message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const handleRescanLibrary = async () => {
     setRescanning(true);
-    setError(null);
+    setScanError(null);
     try {
       await onRefresh();
-      const next = await api.getModUpdates();
-      setReport(next);
+      reload();
     } catch (err) {
-      setError((err as Error).message);
+      setScanError(err instanceof Error && err.message ? err.message : 'Library scan failed');
     } finally {
       setRescanning(false);
     }
@@ -174,13 +139,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
   }, [report, tab]);
 
   const kindCounts = useMemo(() => {
-    const counts: Record<ModChangeKind, number> = {
-      upstream_update: 0,
-      local_edit: 0,
-      generated_dds_only: 0,
-      installed: 0,
-      removed: 0,
-    };
+    const counts: Partial<Record<ModChangeKind, number>> = {};
     for (const entry of activeEntries) {
       counts[entry.kind] = (counts[entry.kind] || 0) + 1;
     }
@@ -321,7 +280,8 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
             <span>Failed to load update report: {error}</span>
             <button
               type="button"
-              onClick={() => void loadUpdates()}
+              onClick={scanError ? handleRescanLibrary : reload}
+              disabled={loading || rescanning}
               className="px-2 py-1 rounded border text-[11px] cursor-pointer"
               style={{ borderColor: 'var(--danger)' }}
             >
@@ -411,7 +371,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
                     const count =
                       opt.value === 'all'
                         ? activeEntries.length
-                        : kindCounts[opt.value];
+                        : kindCounts[opt.value] ?? 0;
                     return (
                       <button
                         key={opt.value}

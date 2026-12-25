@@ -1,5 +1,11 @@
 import { CORE_ID, OFFICIAL_SET, PRE_CORE_IDS } from '#shared';
-import type { ModRecord, RimSortDbs, UserRulesFile } from '../types.js';
+import type { ModRecord, ModRuleEntry, RimSortDbs, SortConstraintSource, UserRulesFile } from '../types.js';
+
+interface RuleOrigin {
+  source: SortConstraintSource;
+  entry: ModRuleEntry;
+  forced?: boolean;
+}
 
 export function resolveRules(
   idLower: string,
@@ -11,39 +17,33 @@ export function resolveRules(
   const rsUser = rimSortDbs.rimSortUserRules[idLower];
   const localUser = userRules.rules[idLower];
 
-  const loadAfter = [
-    ...(mod?.loadAfter || []),
-    ...(mod?.forceLoadAfter || []),
-    ...(comm?.loadAfter || []),
-    ...(rsUser?.loadAfter || []),
-    ...(localUser?.loadAfter || []),
-  ];
-  const loadBefore = [
-    ...(mod?.loadBefore || []),
-    ...(mod?.forceLoadBefore || []),
-    ...(comm?.loadBefore || []),
-    ...(rsUser?.loadBefore || []),
-    ...(localUser?.loadBefore || []),
-  ];
+  // Keep the declarations beside the merged rules so explanations and
+  // diagnostics cannot silently disagree about which sources participate.
+  const origins: RuleOrigin[] = [];
+  if (mod) {
+    origins.push({ source: 'aboutXml', entry: mod });
+    origins.push({
+      source: 'aboutXml', forced: true,
+      entry: { loadAfter: mod.forceLoadAfter, loadBefore: mod.forceLoadBefore },
+    });
+  }
+  if (comm) origins.push({ source: 'community', entry: comm });
+  if (rsUser) origins.push({ source: 'rimSortUser', entry: rsUser });
+  if (localUser) origins.push({ source: 'local', entry: localUser });
 
   const merged = {
-    loadAfter,
-    loadBefore,
-    isLoadTop: Boolean(localUser?.loadTop || rsUser?.loadTop || comm?.loadTop),
-    isLoadBottom: Boolean(localUser?.loadBottom || rsUser?.loadBottom || comm?.loadBottom),
-    incompatibleWith: [
-      ...(mod?.incompatibleWith || []),
-      ...(comm?.incompatibleWith || []),
-      ...(rsUser?.incompatibleWith || []),
-      ...(localUser?.incompatibleWith || []),
-    ],
+    loadAfter: origins.flatMap(({ entry }) => entry.loadAfter ?? []),
+    loadBefore: origins.flatMap(({ entry }) => entry.loadBefore ?? []),
+    isLoadTop: origins.some(({ entry }) => entry.loadTop),
+    isLoadBottom: origins.some(({ entry }) => entry.loadBottom),
+    incompatibleWith: origins.flatMap(({ entry }) => entry.incompatibleWith ?? []),
   };
   const tier = getTier(idLower, mod, merged);
   // Only an explicit local override can force a pre-Core mod to follow Core.
   if (tier === 0 && !localUser?.loadAfter?.includes(CORE_ID)) {
-    merged.loadAfter = loadAfter.filter((id) => id !== CORE_ID);
+    merged.loadAfter = merged.loadAfter.filter((id) => id !== CORE_ID);
   }
-  return { ...merged, tier };
+  return { ...merged, tier, origins };
 }
 
 function getTier(

@@ -176,6 +176,17 @@ class DownloadInfoTests(unittest.TestCase):
 
 
 class WaitForDownloadTests(unittest.TestCase):
+    def test_outdated_install_waits_for_pending_update_to_finish(self):
+        stale = ITEM_STATE_INSTALLED | ITEM_STATE_NEEDS_UPDATE
+        lib = make_download_lib([stale, stale | ITEM_STATE_DOWNLOAD_PENDING, ITEM_STATE_INSTALLED])
+        self.assertEqual(wait_for_download(lib, None, "1", 2.0), "installed")
+        self.assertEqual(lib.calls["run_callbacks"], 3)
+
+    def test_busy_to_outdated_install_is_failed(self):
+        stale = ITEM_STATE_INSTALLED | ITEM_STATE_NEEDS_UPDATE
+        lib = make_download_lib([stale | ITEM_STATE_DOWNLOADING, stale])
+        self.assertEqual(wait_for_download(lib, None, "1", 2.0), "failed")
+
     def test_already_installed_returns_immediately(self):
         lib = make_download_lib([ITEM_STATE_SUBSCRIBED | ITEM_STATE_INSTALLED])
         self.assertEqual(wait_for_download(lib, None, "1", 2.0), "installed")
@@ -246,6 +257,11 @@ class TriggerDownloadTests(unittest.TestCase):
 
 
 class RejectedDownloadTests(unittest.TestCase):
+    def test_rejected_update_with_old_copy_is_failed(self):
+        stale = ITEM_STATE_INSTALLED | ITEM_STATE_NEEDS_UPDATE
+        lib = make_download_lib([stale], download_started=False)
+        self.assertEqual(trigger_download(lib, None, "1", 2.0)["status"], "failed")
+
     def test_rejected_download_without_installed_state_is_not_installed(self):
         # DownloadItem() returning false means the request did not start; only
         # a verified installed-and-idle state may be reported as installed.

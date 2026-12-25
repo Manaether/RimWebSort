@@ -3,6 +3,7 @@ import { AlertTriangle, Boxes, Layers, Package, ExternalLink, Maximize2, X, Zoom
 import type { DependencyGraphResponse } from '#shared';
 import { api } from '../../api';
 import { createPreviewQueue } from '../../services/graphPreviews';
+import { GRAPH_OVERSCAN, moveCamera, settledCamera } from '../../utils/graphCamera';
 import {
   GRAPH_ICON_SCALE,
   GRAPH_LABEL_LENGTH,
@@ -17,7 +18,6 @@ import {
   zoomAtPoint,
   type GraphNodePosition,
   type RoutedRadial,
-  type ViewTransform,
 } from '../../utils/dependencyGraphView';
 
 import { tierLabel, type WheelLayout } from '../../utils/dependencyWheel';
@@ -29,6 +29,9 @@ interface GraphCanvasProps {
   hidden: Set<number>;
   onRevealTier: (tier: number) => void;
   matches: Set<string> | null;
+  sortCycle?: string[];
+  onExplain?: (id: string) => void;
+  onAnalyze?: (id: string) => void;
   onInspect: (id: string) => void;
   onClose: () => void;
 }
@@ -40,7 +43,6 @@ const EDGE_COLORS: Record<string, string> = {
 };
 
 const DRAG_THRESHOLD = 4;
-const PAN_BUFFER = 48;
 
 function truncate(text: string, max = 24): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -181,14 +183,18 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   hidden,
   onRevealTier,
   matches,
+  sortCycle,
+  onExplain,
+  onAnalyze,
   onInspect,
   onClose,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const wheelRef = useRef<SVGGElement>(null);
   const frameRef = useRef<number | null>(null);
-  const [view, setView] = useState<ViewTransform>({ scale: 1, tx: 0, ty: 0 });
+  const [camera, setCamera] = useState(() => settledCamera({ scale: 1, tx: 0, ty: 0 }));
+  const { view, layer: surface, moving } = camera;
+  const padding = moving ? GRAPH_OVERSCAN : 0;
   // Explicit pixel size for the SVG: percentage heights do not resolve
   // reliably inside the flexbox-sized modal body.
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -221,11 +227,11 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return off ? { x: pos.x + off.dx, y: pos.y + off.dy } : pos;
   }, [layout, offsets]);
 
-  const showLabels = view.scale >= GRAPH_LABEL_SCALE;
+  const showLabels = surface.scale >= GRAPH_LABEL_SCALE;
   const cameraNodes = useMemo(() => {
     const nodes: { node: DependencyGraphResponse['nodes'][number]; x: number; y: number }[] = [];
     if (!size.width || !size.height) return nodes;
-    const bounds = graphViewport(view, size, nodeR, panning ? PAN_BUFFER : 0);
+    const bounds = graphViewport(surface, size, nodeR, padding);
     for (const node of graph.nodes) {
       const pos = center(node.id);
       if (!pos) continue;
@@ -236,7 +242,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       nodes.push({ node, x, y });
     }
     return nodes;
-  }, [graph, center, view, size, nodeR, panning, draggedId]);
+  }, [graph, center, surface, size, nodeR, padding, draggedId]);
 
   useEffect(() => {
     if (selectedId && layout.layers.has(selectedId) && !visibleIds.has(selectedId)) setSelectedId(null);
@@ -355,14 +361,17 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const el = svgRef.current;
     if (!el) return;
     let frame: number | null = null;
+    let settle: number | undefined;
     let pending: { x: number; y: number; factor: number }[] = [];
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       if (panRef.current || nodeDragRef.current) return;
       previewQueue.defer();
-      const rect = el.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
+      // The SVG itself moves and scales. Anchor to its stationary viewport.
+      const viewport = containerRef.current!;
+      const rect = viewport.getBoundingClientRect();
+      const px = e.clientX - rect.left - viewport.clientLeft;
+      const py = e.clientY - rect.top - viewport.clientTop;
       pending.push({ x: px, y: py, factor: Math.exp(-e.deltaY * 0.0016) });
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
@@ -371,16 +380,21 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         pending = [];
         if (panRef.current || nodeDragRef.current) return;
         // Apply each pointer anchor in order, committing one camera update.
-        setView(current => batch.reduce((v, { x, y, factor }) =>
-          zoomAtPoint(v, x, y, v.scale * factor), current));
+        setCamera(current => moveCamera(current, batch.reduce((v, { x, y, factor }) =>
+          zoomAtPoint(v, x, y, v.scale * factor), current.view), size));
+        clearTimeout(settle);
+        settle = window.setTimeout(() => {
+          if (!panRef.current) setCamera(current => settledCamera(current.view));
+        }, 120);
       });
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', onWheel);
       if (frame !== null) cancelAnimationFrame(frame);
+      clearTimeout(settle);
     };
-  }, [layout, previewQueue]);
+  }, [layout, previewQueue, size]);
 
   // A filter repacks the visible tiers. Keep selection and node offsets
   // across filters, but clear them for a different catalog or focus.
@@ -393,7 +407,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const el = containerRef.current;
     if (!el) return;
     setSize({ width: el.clientWidth, height: el.clientHeight });
-    setView(fitView(layout, el.clientWidth, el.clientHeight));
+    setCamera(settledCamera(fitView(layout, el.clientWidth, el.clientHeight)));
     setHoveredId(null);
     setPanning(false);
     setDraggedId(null);
@@ -415,7 +429,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       frame = requestAnimationFrame(() => {
         if (el.clientWidth > 0 && el.clientHeight > 0) {
           setSize({ width: el.clientWidth, height: el.clientHeight });
-          setView(fitView(layout, el.clientWidth, el.clientHeight));
+          setCamera(settledCamera(fitView(layout, el.clientWidth, el.clientHeight)));
         }
       });
     });
@@ -431,18 +445,17 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const rect = containerRef.current?.getBoundingClientRect();
     const px = rect ? rect.width / 2 : 0;
     const py = rect ? rect.height / 2 : 0;
-    setView((v) => zoomAtPoint(v, px, py, v.scale * factor));
+    setCamera(({ view }) => settledCamera(zoomAtPoint(view, px, py, view.scale * factor)));
   };
 
   const fit = () => {
     const el = containerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    setView(fitView(layout, rect.width, rect.height));
+    setCamera(settledCamera(fitView(layout, rect.width, rect.height)));
   };
 
-  // A pan only changes the viewport. Update the group once per frame,
-  // refreshing the mounted nodes only when nearing the pan buffer boundary.
+  // Pan and wheel zoom share the same bounded backing layer.
   const onBackgroundDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
@@ -462,10 +475,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       previewQueue.defer();
       const tx = pan.tx + pan.dx;
       const ty = pan.ty + pan.dy;
-      wheelRef.current?.setAttribute('transform', `translate(${tx} ${ty}) scale(${view.scale})`);
-      if (Math.max(Math.abs(view.tx - tx), Math.abs(view.ty - ty)) >= PAN_BUFFER / 2) {
-        setView({ tx, ty, scale: view.scale });
-      }
+      setCamera(current => moveCamera(current, { tx, ty, scale: current.view.scale }, size));
       return;
     }
     const drag = nodeDragRef.current;
@@ -501,7 +511,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     }
     const pan = panRef.current;
     if (pan) {
-      setView(v => ({ ...v, tx: pan.tx + pan.dx, ty: pan.ty + pan.dy }));
+      setCamera(({ view }) => settledCamera({ ...view, tx: pan.tx + pan.dx, ty: pan.ty + pan.dy }));
       setPanning(false);
     }
     panRef.current = null;
@@ -531,11 +541,45 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
   const dimmed = useCallback((id: string) => matches !== null && !matches.has(id), [matches]);
 
-  const nodeOpacity = (id: string): number => {
-    if (dimmed(id)) return 0.2;
-    if (neighbors && !neighbors.has(id)) return 0.3;
-    return 1;
-  };
+  // Keep the entire node subtree stable between layer refreshes. The
+  // compositor can move the existing pixels without reconciling every mod.
+  const nodeElements = useMemo(() => cameraNodes.map(({ node, x, y }) => {
+    const highlighted = node.id === hoveredId || node.id === selectedId || !!matches?.has(node.id);
+    const warning = warnings.get(node.id);
+    const color = highlighted ? 'var(--accent)' : warning ? 'var(--danger)'
+      : node.active ? 'var(--success)' : 'var(--text-muted)';
+    const opacity = dimmed(node.id) ? 0.2 : neighbors && !neighbors.has(node.id) ? 0.3 : 1;
+    return (
+      <ModNode key={node.id} node={node} x={x} y={y} radius={nodeR}
+        previewQueue={surface.scale * nodeR * 2 >= 10 || node.id === selectedId ? previewQueue : null}
+        strokeWidth={surface.scale < 0.25 ? 5 : surface.scale < GRAPH_ICON_SCALE ? 3 : 1.7}
+        color={color} highlighted={highlighted} opacity={opacity}
+        warning={warning} parent={parents.has(node.id)}
+        showIcon={surface.scale >= GRAPH_ICON_SCALE} showLabel={showLabels}
+        onDown={onNodeDown} onSelect={onNodeClick} setHovered={setHoveredId} />
+    );
+  }), [cameraNodes, hoveredId, selectedId, matches, warnings, dimmed, neighbors, nodeR,
+    surface.scale, previewQueue, parents, showLabels, onNodeDown, onNodeClick]);
+
+  // Order arrows are independent of dependency edges, whose direction is
+  // reversed. Bend reciprocal edges to opposite sides of the same chord.
+  const cycleArrows = useMemo(() => sortCycle?.map((id, i) => {
+    const start = center(id);
+    const end = center(sortCycle[(i + 1) % sortCycle.length]);
+    if (!start || !end) return null;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance <= nodeR * 2) return null;
+    const bend = Math.min(0.35, 54 / distance);
+    const cx = (start.x + end.x) / 2 - dy * bend;
+    const cy = (start.y + end.y) / 2 + dx * bend;
+    const trim = (nodeR + 2) / Math.hypot(cx - end.x, cy - end.y);
+    const x = end.x + (cx - end.x) * trim;
+    const y = end.y + (cy - end.y) * trim;
+    return <path key={id} d={`M${start.x} ${start.y} Q${cx} ${cy} ${x} ${y}`}
+      fill="none" stroke="#f59e0b" strokeWidth={2.5} markerEnd="url(#graph-sort-arrow)" />;
+  }), [sortCycle, center, nodeR]);
 
   const edgeElements = useMemo(() => {
     const edgeOpacity = (from: string, to: string, kind: string): number => {
@@ -628,9 +672,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     >
       <svg
         ref={svgRef}
-        width={size.width || '100%'}
-        height={size.height || '100%'}
-        style={{ display: 'block', touchAction: 'none', position: 'absolute', inset: 0 }}
+        width={size.width + padding * 2 || '100%'}
+        height={size.height + padding * 2 || '100%'}
+        style={{
+          display: 'block', touchAction: 'none', position: 'absolute', top: -padding, left: -padding,
+          transformOrigin: `${padding}px ${padding}px`, transform: camera.transform,
+          willChange: moving ? 'transform' : undefined,
+        }}
       >
         <defs>
           <clipPath id="graph-preview-clip">
@@ -642,8 +690,11 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           <marker id="graph-arrow-db" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="4" markerHeight="4" orient="auto">
             <path d="M0,0 L8,4 L0,8 z" fill="#8b5cf6" />
           </marker>
+          <marker id="graph-sort-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="4" markerHeight="4" orient="auto">
+            <path d="M0,0 L8,4 L0,8 z" fill="#f59e0b" />
+          </marker>
         </defs>
-        <g ref={wheelRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.scale})`}>
+        <g transform={`translate(${surface.tx + padding} ${surface.ty + padding}) scale(${surface.scale})`}>
           <g pointerEvents="none">
             {shownBands.map(({ layer, inner, outer }) => (
               <g key={layer}>
@@ -660,9 +711,9 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               const color = ringColor(layer);
               const active = ids.filter(id => nodeById.get(id)?.active).length;
               const label = tierLabel(layer);
-              const scale = Math.min(1 / view.scale, (outer - inner) / 46, outer / 205);
-              if (scale * view.scale < 0.7) {
-                const compact = Math.min(1 / view.scale, (outer - inner) / 23, outer / 86);
+              const scale = Math.min(1 / surface.scale, (outer - inner) / 46, outer / 205);
+              if (scale * surface.scale < 0.7) {
+                const compact = Math.min(1 / surface.scale, (outer - inner) / 23, outer / 86);
                 return (
                   <g key={layer} transform={`translate(0 ${-outer + compact * 12}) scale(${compact})`}>
                     <rect x={-21} y={-9} width={42} height={18} rx={4}
@@ -689,21 +740,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               );
             })}
           </g>
-          {cameraNodes.map(({ node, x, y }) => {
-            const highlighted = node.id === hoveredId || node.id === selectedId || !!matches?.has(node.id);
-            const warning = warnings.get(node.id);
-            const color = highlighted ? 'var(--accent)' : warning ? 'var(--danger)'
-              : node.active ? 'var(--success)' : 'var(--text-muted)';
-            return (
-              <ModNode key={node.id} node={node} x={x} y={y} radius={nodeR}
-                previewQueue={view.scale * nodeR * 2 >= 10 || node.id === selectedId ? previewQueue : null}
-                strokeWidth={view.scale < 0.25 ? 5 : view.scale < GRAPH_ICON_SCALE ? 3 : 1.7}
-                color={color} highlighted={highlighted} opacity={nodeOpacity(node.id)}
-                warning={warning} parent={parents.has(node.id)}
-                showIcon={view.scale >= GRAPH_ICON_SCALE} showLabel={showLabels}
-                onDown={onNodeDown} onSelect={onNodeClick} setHovered={setHoveredId} />
-            );
-          })}
+          {cycleArrows && <g pointerEvents="none">{cycleArrows}</g>}
+          {nodeElements}
         </g>
       </svg>
 
@@ -814,6 +852,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               </p>
             )}
           <div className="border-t p-2 pt-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+            {selectedNode.active && (
+              <div className="mb-1 flex flex-wrap justify-between">
+                {onExplain && <button className="tool-button" onClick={() => onExplain(selectedNode.id)}>Explain order</button>}
+                {onAnalyze && <button className="tool-button" onClick={() => onAnalyze(selectedNode.id)}>Scan conflicts</button>}
+              </div>
+            )}
             <button
               type="button"
               className="graph-popup-inspect flex w-full items-center justify-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium"

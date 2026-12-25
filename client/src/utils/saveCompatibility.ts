@@ -1,5 +1,6 @@
 import { makeSteamSearchUrl } from '#shared';
 import type { DiagnosticsResult, ModRecord, SaveFileSummary } from '../types';
+import { normalizeModIds } from './modIds';
 
 export type SaveGameVersionStatus =
   | 'exact_match'
@@ -174,18 +175,6 @@ function resolveModVersionStatus(
   return matches ? 'compatible' : 'outdated';
 }
 
-function normalizeOrderedIds(ids: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of ids) {
-    const id = raw.trim().toLowerCase();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    result.push(id);
-  }
-  return result;
-}
-
 export function compareSaveWithDraft({
   save,
   activeIds,
@@ -208,7 +197,7 @@ export function compareSaveWithDraft({
     saveEntries.push({ idLower, saveName });
   });
 
-  const draftIds = normalizeOrderedIds(activeIds);
+  const draftIds = normalizeModIds(activeIds);
   const saveIndexMap = new Map<string, number>();
   saveEntries.forEach((entry, idx) => saveIndexMap.set(entry.idLower, idx));
 
@@ -359,7 +348,7 @@ export function buildRestoreSaveOrderIds(
   catalogById: Record<string, ModRecord>,
   mode: RestoreSaveOrderMode
 ): string[] {
-  const saveNormalized = normalizeOrderedIds(saveModIds);
+  const saveNormalized = normalizeModIds(saveModIds);
   if (mode === 'exact_save') {
     return saveNormalized;
   }
@@ -368,7 +357,7 @@ export function buildRestoreSaveOrderIds(
     return saveNormalized.filter((id) => Boolean(catalogById[id]));
   }
 
-  const activeNormalized = normalizeOrderedIds(activeIds);
+  const activeNormalized = normalizeModIds(activeIds);
   const activeSet = new Set(activeNormalized);
   const saveSet = new Set(saveNormalized);
   const commonInSaveOrder = saveNormalized.filter((id) => activeSet.has(id));

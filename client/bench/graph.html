@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RimWebSort graph benchmark</title>
+    <style>
+      .hide-labels .graph-canvas g[opacity] text { display: none; }
+      #fixture { display: flex; width: 1400px; height: 900px; }
+      body { overflow: auto !important; }
+    </style>
+  </head>
+  <body>
+    <pre id="result">Running graph benchmark. Keep this tab in the foreground.</pre>
+    <div id="fixture"></div>
+    <script type="module" src="./graph.tsx"></script>
+  </body>
+</html>

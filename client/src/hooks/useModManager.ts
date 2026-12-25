@@ -19,7 +19,7 @@ import {
   loadAutoEnabledDeps,
   saveAutoEnabledDeps,
 } from '../utils/smartDependencies';
-import { CORE_ID, MOD_SOURCE_RANK, OFFICIAL_IDS } from '#shared';
+import { CORE_ID, MOD_SOURCE_RANK, OFFICIAL_IDS, withoutLocalSortRules, type LocalSortRule } from '#shared';
 import { useLoadOrder } from './useLoadOrder';
 import { useLibraryRefresh } from './useLibraryRefresh';
 import { useModMeta } from './useModMeta';
@@ -87,6 +87,7 @@ export function useModManager() {
 
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [userRules, setUserRules] = useState<UserRulesFile>({ rules: {}, ignoredMods: [] });
+  const [sortUndo, setSortUndo] = useState<{ before: UserRulesFile; saved: UserRulesFile } | null>(null);
   const [modLists, setModLists] = useState<ModListEntry[]>([]);
   const [modPacks, setModPacks] = useState<ModPack[]>([]);
   const [rimSortDbStatus, setRimSortDbStatus] = useState<RimSortDbStatus | null>(null);
@@ -635,6 +636,27 @@ export function useModManager() {
     [showToast]
   );
 
+  // Persist only after the user applies the preview. A failed or stale write
+  // leaves both draft history and the previous undo point untouched.
+  async function applySort(sortedIds: string[], disabled: LocalSortRule[]) {
+    if (disabled.length) {
+      const saved = await api.saveUserRules(withoutLocalSortRules(userRules, disabled), userRules);
+      setSortUndo({ before: userRules, saved });
+      setUserRules(saved);
+    }
+    commitActiveIds(sortedIds);
+    showToast('success', disabled.length
+      ? 'Updated the draft and local rules. Reopen Sort to restore the previous rules.'
+      : 'Applied topological load order');
+  }
+
+  const undoSortRules = sortUndo?.saved === userRules ? async () => {
+    const restored = await api.saveUserRules(sortUndo.before, sortUndo.saved);
+    setUserRules(restored);
+    setSortUndo(null);
+    showToast('success', 'Restored previous local rules. The draft order is unchanged.');
+  } : undefined;
+
   const saveModPacks = useCallback(async (next: ModPack[]) => {
     const saved = await api.saveModPacks(next);
     setModPacks(saved);
@@ -667,6 +689,8 @@ export function useModManager() {
     diagnostics,
     userRules,
     updateUserRules,
+    applySort,
+    undoSortRules,
     modMeta,
     updateModMeta,
     batchUpdateModMeta,

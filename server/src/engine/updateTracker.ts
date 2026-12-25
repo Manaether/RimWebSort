@@ -2,7 +2,7 @@ import { MOD_SOURCE_RANK } from '#shared';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJsonSafe } from '../config.js';
+import { outputHash, readTextureManifest } from '../services/textureFiles.js';
 import type {
   ModChangeEntry,
   ModChangeKind,
@@ -41,14 +41,12 @@ export function readManagedDdsState(
   } catch {
     // Fallback to resolved path when directory is no longer on disk.
   }
-  const dirHash = sha256(dir);
-  const manifestPath = path.join(dataDir, 'textures', `${dirHash}.json`);
-  const manifest = readJsonSafe<Record<string, string>>(manifestPath, {});
+  const { generated: manifest } = readTextureManifest(dir, dataDir);
   const keys = Object.keys(manifest).sort();
   return {
     count: keys.length,
     hash: keys.length
-      ? sha256(JSON.stringify(keys.map((k) => [k, manifest[k]])))
+      ? sha256(JSON.stringify(keys.map((k) => [k, outputHash(manifest[k])])))
       : '',
   };
 }
@@ -74,7 +72,7 @@ function classifyModification(
   if (ddsHash !== prev.managedDdsHash && nextVersions === prevVersions) {
     return {
       kind: 'generated_dds_only',
-      reason: 'Generated DDS files added or restored by RimWebSort',
+      reason: 'Generated DDS files added, rebuilt or restored by RimWebSort',
     };
   }
   if (mod.source === 'local') {
