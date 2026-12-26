@@ -125,12 +125,7 @@ export const MultiplayerWorkspace: React.FC<MultiplayerWorkspaceProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              <div>
-                <h2 className="text-sm font-bold leading-tight">Multiplayer</h2>
-                <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                  ColonyTogether toggle, host settings, compat fixes, sync & diagnostics
-                </div>
-              </div>
+              <h2 className="text-sm font-bold leading-tight">Multiplayer</h2>
             </div>
 
             <span style={{ color: 'var(--border-strong)' }}>|</span>
