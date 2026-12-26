@@ -11,7 +11,7 @@ import { DownloadQueueProvider } from './hooks/DownloadQueueProvider';
 import { isWorkshopTab } from './components/WorkshopNavigation';
 import type { GraphEvidence } from './components/modals/DependencyGraphModal';
 import {
-  AutoCategorizeModal, BisectModal, ConflictAnalyzerModal, DashboardModal, DependencyGraphModal, FrozenModsModal,
+  AppUpdateModal, AutoCategorizeModal, BisectModal, ConflictAnalyzerModal, DashboardModal, DependencyGraphModal, FrozenModsModal,
   IssuesDrawer, LaunchValidationModal, LogViewerModal, ModalBoundary, ModListsModal, ModPacksModal,
   MultiplayerWorkspace, ProfilesModal, RulesModal, SaveConfigModal, SavesModal, SettingsModal,
   SnapshotsModal, SortPreviewModal, TexturesModal, UpdatesModal, WorkshopModal,
@@ -258,6 +258,7 @@ const Workspace: React.FC = () => {
         onOpenFrozen={() => setModal({ kind: 'frozen' })}
         onOpenBisect={() => setModal({ kind: 'bisect' })}
         onOpenSettings={() => setModal({ kind: 'settings' })}
+        onOpenAppUpdate={() => setModal({ kind: 'appUpdate' })}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       />
 
@@ -626,6 +627,15 @@ const Workspace: React.FC = () => {
               mgr.setSettings(next);
               await mgr.refreshAll();
             }}
+            onOpenAppUpdate={() => setModal({ kind: 'appUpdate' })}
+            onClose={() => setModal(null)}
+          />
+        )}
+
+        {modal?.kind === 'appUpdate' && (
+          <AppUpdateModal
+            isDirty={mgr.isDirty}
+            onToast={mgr.showToast}
             onClose={() => setModal(null)}
           />
         )}

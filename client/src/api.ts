@@ -1,6 +1,8 @@
 import type {
   LaunchCheck,
   AppSettings,
+  AppUpdateApplyResponse,
+  AppUpdateStatus,
   TextureOverview,
   TextureOptions,
   StorageReport,
@@ -300,6 +302,13 @@ export const api = {
     request<{ ok: boolean; restoredActiveIds: string[] }>('/api/bisect/finish', { method: 'POST' }),
   cancelBisect: () =>
     request<{ ok: boolean; restoredActiveIds: string[] }>('/api/bisect/cancel', { method: 'POST' }),
+
+  getAppUpdateStatus: (signal?: AbortSignal) =>
+    request<AppUpdateStatus>('/api/app-update/status', { signal }),
+  checkAppUpdate: (signal?: AbortSignal) =>
+    request<AppUpdateStatus>('/api/app-update/check', { method: 'POST', signal }),
+  applyAppUpdate: () =>
+    request<AppUpdateApplyResponse>('/api/app-update/apply', { method: 'POST' }),
 
   saveSettings: (settings: AppSettings) =>
     request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),

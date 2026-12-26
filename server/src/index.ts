@@ -14,7 +14,14 @@ app.use(cors({ origin: /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/ }));
 app.use(express.json({ limit: '10mb' }));
 
 const store = new DataStore();
-app.use('/api', createApiRouter(store));
+let server: ReturnType<typeof app.listen> | undefined;
+app.use('/api', createApiRouter(store, {
+  onRequestRestart: (launchFinisher) => {
+    launchFinisher();
+    server?.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  },
+}));
 
 if (isProd) {
   app.use(express.static(distClientDir));
@@ -23,6 +30,6 @@ if (isProd) {
   });
 }
 
-app.listen(PORT, HOST, () => {
+server = app.listen(PORT, HOST, () => {
   console.log(`RimWebSort server listening at http://${HOST}:${PORT} (${isProd ? 'production' : 'dev-api'})`);
 });

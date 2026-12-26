@@ -4,6 +4,8 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Add an **Update** button in the top bar (and **Check for updates…** in Settings) to check `Manaether/RimWebSort` (`main`) on GitHub, preview incoming commits, stage and build the update cleanly, fast-forward the Git checkout, and automatically restart and reload RimWebSort when running in production mode.
+
 - Replace the Multiplayer modal with a streamlined top-level **Multiplayer** workspace tab alongside **Mod List**: a single-row header with Multiplayer and Harmony pill toggles and 4 sections (**Compat Fixes**, **Host Settings**, **Player Sync**, **Diagnostics**). Configure multiple prioritized GitHub compat fix repositories directly inside **Compat Fixes → Sources** (default `Manaether/ColonyTogether-MPCompat`), with parallel per-repo caching, failure isolation, alternate-source provenance, runtime-only downloads/backups, and compact scannable rows. Edit `ColonyTogetherPrivate/host-settings.json` with toggle switches, ColonyTogether enum dropdowns, search, and a contextual unsaved-changes bar. Move **Copy Workshop IDs** into **Player Sync** and scope audit reload/role/timestamps inside **Diagnostics** (`Modpack Audit`, `Runtime Problems`, `Static Scan`, `Mod Settings Drift`).
 
 - Scan active mods for overlapping XML definitions, texture paths, assembly filenames and patch targets under Diagnostics → Conflict analyzer. Review file evidence, dismiss findings for the session and locate participants in the graph.

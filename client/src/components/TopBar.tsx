@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Binary, Bookmark, Boxes, Files, FileText, HardDrive, History, Images,
+  AlertTriangle, ArrowDownToLine, Binary, Bookmark, Boxes, Files, FileText, HardDrive, History, Images,
   Library, ListChecks, Moon, Network, Package, Play, Save, Settings, ShieldAlert,
   Snowflake, Sparkles, Stethoscope, Sun, Tags, Users, Archive, UserRound, Gauge,
 } from 'lucide-react';
@@ -40,6 +40,7 @@ interface TopBarProps {
   onOpenFrozen: () => void;
   onOpenBisect: () => void;
   onOpenSettings: () => void;
+  onOpenAppUpdate: () => void;
   onToggleTheme: () => void;
 }
 
@@ -158,6 +159,10 @@ export function TopBar(props: TopBarProps) {
       <div className="ml-auto flex items-center gap-1.5">
         <button className="tool-button" title="Toggle dark/light theme" aria-label="Toggle theme" onClick={props.onToggleTheme}>
           {props.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+        <button className="tool-button" title="Update RimWebSort from GitHub" aria-label="Update RimWebSort" onClick={props.onOpenAppUpdate}>
+          <ArrowDownToLine size={16} />
+          <span className="hidden xl:inline">Update</span>
         </button>
         <button className="tool-button" title="Settings & paths" aria-label="Settings & paths" onClick={props.onOpenSettings}>
           <Settings size={16} />

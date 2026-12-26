@@ -11,10 +11,11 @@ interface SettingsModalProps {
   settings: AppSettings;
   gitCheckout: boolean;
   onSaved: (next: AppSettings) => Promise<void>;
+  onOpenAppUpdate?: () => void;
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheckout, onSaved, onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheckout, onSaved, onOpenAppUpdate, onClose }) => {
   const [form, setForm] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
 
@@ -134,11 +135,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheck
         </div>
 
         <div className="rounded-md border border-[var(--border-subtle)] p-3 space-y-1.5">
-          <label className="flex items-center gap-2 font-medium">
-            <input type="checkbox" disabled={!gitCheckout} checked={gitCheckout && !!form.autoUpdateApp}
-              onChange={event => setForm({ ...form, autoUpdateApp: event.target.checked })} />
-            Update RimWebSort on startup
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 font-medium">
+              <input type="checkbox" disabled={!gitCheckout} checked={gitCheckout && !!form.autoUpdateApp}
+                onChange={event => setForm({ ...form, autoUpdateApp: event.target.checked })} />
+              Update RimWebSort on startup
+            </label>
+            {onOpenAppUpdate && (
+              <button
+                type="button"
+                onClick={onOpenAppUpdate}
+                className="px-2.5 py-1 rounded text-[11px] font-medium border cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
+              >
+                Check for updates…
+              </button>
+            )}
+          </div>
           <p className="text-[var(--text-secondary)] leading-relaxed">
             {gitCheckout
               ? 'The Windows launcher installs the latest commit from GitHub main before starting. Local changes pause updates. Your mods and saves are separate.'

@@ -11,6 +11,7 @@ function defer<P extends object>(load: () => Promise<ComponentType<P>>) {
   return lazy(async () => ({ default: await load() }));
 }
 
+export const AppUpdateModal = defer(() => import('./AppUpdateModal').then(m => m.AppUpdateModal));
 export const AutoCategorizeModal = defer(() => import('./AutoCategorizeModal').then(m => m.AutoCategorizeModal));
 export const BisectModal = defer(() => import('./BisectModal').then(m => m.BisectModal));
 export const BulkDeleteModal = defer(() => import('./BulkDeleteModal').then(m => m.BulkDeleteModal));

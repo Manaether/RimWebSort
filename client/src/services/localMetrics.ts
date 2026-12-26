@@ -8,7 +8,7 @@ const TOOL_NAMES = {
   modlists: 'Mod lists', packs: 'Mod packs', saves: 'Game saves', updates: 'Mod updates',
   categorize: 'Auto-tag mods', rules: 'Rules', logs: 'Game logs', multiplayer: 'Multiplayer',
   workshop: 'Workshop · Browse', downloads: 'Workshop · Downloads', sync: 'Workshop · Subscriptions',
-  dashboard: 'Dashboard', bisect: 'Bisect', settings: 'Settings',
+  dashboard: 'Dashboard', bisect: 'Bisect', settings: 'Settings', appUpdate: 'App update',
 };
 export type ToolId = keyof typeof TOOL_NAMES;
 const ACTION_NAMES = {
@@ -27,7 +27,7 @@ export const OPERATION_NAMES = {
   backups: 'Backups', modlists: 'Mod lists', saves: 'Game saves', 'user-rules': 'Rules',
   'mod-meta': 'Mod notes and tags', 'mod-groups': 'Mod groups', 'mod-packs': 'Mod packs',
   profiles: 'Profiles', snapshots: 'Snapshots', updates: 'Mod updates', logs: 'Game logs',
-  bisect: 'Bisect', settings: 'Settings', textures: 'Texture jobs', 'textures/progress': 'Texture polling',
+  bisect: 'Bisect', settings: 'Settings', 'app-update': 'App update', textures: 'Texture jobs', 'textures/progress': 'Texture polling',
   'multiplayer/manifest': 'Player manifest', 'multiplayer/colony-together': 'Multiplayer audit',
   'multiplayer/compat-fixes': 'Multiplayer fixes', 'multiplayer/host-settings': 'Multiplayer host settings',
   'workshop/browse': 'Workshop search', 'workshop/subscribed': 'Subscriptions',
