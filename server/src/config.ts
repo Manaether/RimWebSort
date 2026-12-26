@@ -1,4 +1,4 @@
-import { STEAM_APP_ID } from '#shared';
+import { DEFAULT_MPCOMPAT_BRANCH, DEFAULT_MPCOMPAT_REPO, STEAM_APP_ID } from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -101,6 +101,8 @@ export function detectDefaultSettings(): AppSettings {
     launchMode: 'steam',
     launchArgs: '',
     tieBreaker: 'preserveOrder',
+    mpCompatRepo: DEFAULT_MPCOMPAT_REPO,
+    mpCompatBranch: DEFAULT_MPCOMPAT_BRANCH,
   };
 }
 

@@ -12,6 +12,7 @@ import { registerRemovalRoutes } from './removal.js';
 import { registerProfileRoutes } from './profiles.js';
 import { registerPortablePackRoutes } from './portablePacks.js';
 import { registerWorkshopRoutes } from './workshop.js';
+import { registerMultiplayerRoutes } from './multiplayer.js';
 
 export function createApiRouter(store: DataStore): Router {
   const router = Router();
@@ -27,5 +28,6 @@ export function createApiRouter(store: DataStore): Router {
   registerPortablePackRoutes(router, context);
   registerTextureRoutes(router, context);
   registerWorkshopRoutes(router, context);
+  registerMultiplayerRoutes(router, context);
   return router;
 }

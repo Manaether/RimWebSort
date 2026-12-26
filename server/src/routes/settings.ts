@@ -90,6 +90,8 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
       launchMode: z.enum(LAUNCH_MODES),
       launchArgs: z.string(),
       tieBreaker: z.enum(SORT_OPTIONS),
+      mpCompatRepo: z.string().optional(),
+      mpCompatBranch: z.string().optional(),
     });
     const data = parseBody(schema, req.body, res);
     if (!data) return;

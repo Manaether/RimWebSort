@@ -1,10 +1,10 @@
 import { checkLaunch } from './services/frozenMods';
 import { localMetrics, type ToolId } from './services/localMetrics';
-import type { LaunchCheck } from '#shared';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { COLONY_TOGETHER_WORKSHOP_ID, MULTIPLAYER_PACKAGE_ID, type LaunchCheck } from '#shared';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { useModManager } from './hooks/useModManager';
-import { TopBar } from './components/TopBar';
+import { TopBar, type WorkspaceView } from './components/TopBar';
 import { FilterBar } from './components/FilterBar';
 import { DualModWorkspace } from './components/DualModWorkspace';
 import { DownloadQueueProvider } from './hooks/DownloadQueueProvider';
@@ -13,8 +13,9 @@ import type { GraphEvidence } from './components/modals/DependencyGraphModal';
 import {
   AutoCategorizeModal, BisectModal, ConflictAnalyzerModal, DashboardModal, DependencyGraphModal, FrozenModsModal,
   IssuesDrawer, LaunchValidationModal, LogViewerModal, ModalBoundary, ModListsModal, ModPacksModal,
-  MultiplayerModal, ProfilesModal, RulesModal, SaveConfigModal, SavesModal, SettingsModal,
-  SnapshotsModal, SortPreviewModal, TexturesModal, UpdatesModal, WorkshopModal, type UpdatesView,
+  MultiplayerWorkspace, ProfilesModal, RulesModal, SaveConfigModal, SavesModal, SettingsModal,
+  SnapshotsModal, SortPreviewModal, TexturesModal, UpdatesModal, WorkshopModal,
+  type MultiplayerTab, type UpdatesView,
 } from './components/modals/lazyModals';
 import { evaluateLaunchValidation, runLaunchAction } from './utils/launchValidation';
 import { DEFAULT_PROFILE_ID } from './utils/modGroups';
@@ -29,7 +30,7 @@ type ActiveModal =
   | { kind: 'sort' | 'conflicts'; focusId?: string }
   | { kind: 'graph'; evidence?: GraphEvidence }
   | { kind: 'textures'; storage?: boolean }
-  | { kind: Exclude<ToolId, 'issues' | 'frozen' | 'launch' | 'updates' | 'sort' | 'conflicts' | 'graph' | 'textures'> };
+  | { kind: Exclude<ToolId, 'issues' | 'frozen' | 'launch' | 'updates' | 'sort' | 'conflicts' | 'graph' | 'textures' | 'multiplayer'> };
 
 export const App: React.FC = () => (
   <DownloadQueueProvider>
@@ -40,6 +41,8 @@ export const App: React.FC = () => (
 const Workspace: React.FC = () => {
   const mgr = useModManager();
   const [modal, setModal] = useState<ActiveModal>(null);
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('mods');
+  const [mpInitialTab, setMpInitialTab] = useState<MultiplayerTab>('compat');
   const [dismissedConflicts, setDismissedConflicts] = useState(() => new Set<string>());
   const tool = modal?.kind;
   useEffect(() => {
@@ -55,6 +58,19 @@ const Workspace: React.FC = () => {
     () => new Set(mgr.mods.map(m => m.workshopId).filter((id): id is string => !!id)),
     [mgr.mods],
   );
+  const multiplayerActive = useMemo(() => {
+    if (mgr.activeSet.has(MULTIPLAYER_PACKAGE_ID)) return true;
+    return mgr.mods.some(
+      (m) => m.workshopId === COLONY_TOGETHER_WORKSHOP_ID && mgr.activeSet.has(m.packageIdLower)
+    );
+  }, [mgr.mods, mgr.activeSet]);
+
+  const openMultiplayerView = (initialTab: MultiplayerTab) => {
+    setMpInitialTab(initialTab);
+    setModal(null);
+    if (workspaceView !== 'multiplayer') localMetrics.record('multiplayer');
+    setWorkspaceView('multiplayer');
+  };
 
   useEffect(() => {
     const root = document.documentElement;
@@ -209,6 +225,12 @@ const Workspace: React.FC = () => {
   return (
     <div className="relative h-full flex flex-col overflow-y-auto">
       <TopBar
+        activeView={workspaceView}
+        multiplayerActive={multiplayerActive}
+        onSelectView={(view) => {
+          if (view === 'multiplayer') openMultiplayerView('compat');
+          else setWorkspaceView('mods');
+        }}
         gameVersion={mgr.gameVersion.full}
         activeCount={mgr.activeIds.length}
         totalModsCount={Object.keys(mgr.catalogById).length}
@@ -229,7 +251,7 @@ const Workspace: React.FC = () => {
         onOpenLogs={() => setModal({ kind: 'logs' })}
         onOpenGraph={() => setModal({ kind: 'graph' })}
         onOpenConflicts={() => setModal({ kind: 'conflicts' })}
-        onOpenMultiplayer={() => setModal({ kind: 'multiplayer' })}
+        onOpenMultiplayer={() => openMultiplayerView('audit')}
         onOpenWorkshop={kind => setModal({ kind })}
         onOpenDashboard={() => setModal({ kind: 'dashboard' })}
         onOpenTextures={() => setModal({ kind: 'textures' })}
@@ -239,67 +261,99 @@ const Workspace: React.FC = () => {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       />
 
-      <FilterBar
-        onRefresh={mgr.refreshAll}
-        filters={mgr.filters}
-        onChange={mgr.setFilters}
-        allTags={mgr.allUserTags}
-        searchInputRef={searchRef}
-        parsedSearch={mgr.parsedSearch}
-        unknownSources={mgr.unknownSearchSources}
-      />
+      {workspaceView === 'multiplayer' && mgr.settings ? (
+        <Suspense
+          fallback={
+            <div className="flex-1 flex items-center justify-center text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Loading Multiplayer workspace...
+            </div>
+          }
+        >
+          <MultiplayerWorkspace
+            initialTab={mpInitialTab}
+            activeIds={mgr.activeIds}
+            catalogById={mgr.catalogById}
+            settings={mgr.settings}
+            onSettingsSaved={async (next) => {
+              mgr.setSettings(next);
+              await mgr.refreshAll();
+            }}
+            onRefresh={mgr.refreshAll}
+            onInspect={(id) => {
+              mgr.setInspectedId(id);
+              setWorkspaceView('mods');
+            }}
+            onEnableMods={mgr.enableMods}
+            onDisableMods={mgr.disableMods}
+            onApplyOrder={mgr.commitActiveIds}
+            onToast={mgr.showToast}
+          />
+        </Suspense>
+      ) : (
+        <>
+          <FilterBar
+            onRefresh={mgr.refreshAll}
+            filters={mgr.filters}
+            onChange={mgr.setFilters}
+            allTags={mgr.allUserTags}
+            searchInputRef={searchRef}
+            parsedSearch={mgr.parsedSearch}
+            unknownSources={mgr.unknownSearchSources}
+          />
 
-      <DualModWorkspace
-        onFreeze={mod => setModal({ kind: 'frozen', modKey: mod.modKey })}
-        inactiveSort={mgr.filters.inactiveSort}
-        onInactiveSortChange={(inactiveSort) => mgr.setFilters({ ...mgr.filters, inactiveSort })}
-        canUndo={mgr.canUndo}
-        canRedo={mgr.canRedo}
-        onUndo={mgr.undo}
-        onRedo={mgr.redo}
-        onOpenSort={() => setModal({ kind: 'sort' })}
-        onOpenRules={() => setModal({ kind: 'rules' })}
-        activeIds={mgr.activeIds}
-        filteredActiveIds={mgr.filteredActiveIds}
-        inactiveIds={mgr.inactiveIds}
-        catalogById={mgr.catalogById}
-        diagnostics={mgr.diagnostics}
-        userRules={mgr.userRules}
-        modMeta={mgr.modMeta}
-        allTags={mgr.allUserTags}
-        hasActiveFilter={mgr.hasActiveFilter}
-        selectedInactive={mgr.selectedInactive}
-        selectedActive={mgr.selectedActive}
-        manuallyEnabledIds={mgr.manuallyEnabledIds}
-        inspectedId={mgr.inspectedId}
-        gameMajorMinor={mgr.gameVersion.majorMinor}
-        onSelectInactive={(id, e) => mgr.handleRowSelect('inactive', id, mgr.inactiveIds, e)}
-        onSelectActive={(id, e) => mgr.handleRowSelect('active', id, mgr.filteredActiveIds, e)}
-        onInspect={mgr.setInspectedId}
-        onEnableMods={mgr.enableMods}
-        onDisableMods={mgr.disableMods}
-        onApplySmartActivation={mgr.applySmartActivation}
-        onApplySmartDeactivation={mgr.applySmartDeactivation}
-        onMoveBlock={mgr.moveActiveBlock}
-        onReorderActive={mgr.reorderActive}
-        onClearToOfficial={mgr.clearToOfficial}
-        onRevert={mgr.revertToSaved}
-        onUpdateUserRules={mgr.updateUserRules}
-        onUpdateModMeta={mgr.updateModMeta}
-        onBatchUpdateModMeta={mgr.batchUpdateModMeta}
-        onToggleFavorite={mgr.toggleFavorite}
-        onUpdateProtection={mgr.updateModProtection}
-        activeGroups={mgr.activeProfileGroups}
-        onCreateGroup={mgr.createGroup}
-        onRenameGroup={mgr.renameGroup}
-        onDeleteGroup={mgr.deleteGroup}
-        onToggleGroupCollapsed={mgr.toggleGroupCollapsed}
-        onSetAllGroupsCollapsed={mgr.setAllGroupsCollapsed}
-        onAssignModsToGroup={mgr.assignModsToGroup}
-        onRemoveModsFromGroups={mgr.removeModsFromGroups}
-        onRefresh={mgr.refreshAll}
-        onToast={mgr.showToast}
-      />
+          <DualModWorkspace
+            onFreeze={mod => setModal({ kind: 'frozen', modKey: mod.modKey })}
+            inactiveSort={mgr.filters.inactiveSort}
+            onInactiveSortChange={(inactiveSort) => mgr.setFilters({ ...mgr.filters, inactiveSort })}
+            canUndo={mgr.canUndo}
+            canRedo={mgr.canRedo}
+            onUndo={mgr.undo}
+            onRedo={mgr.redo}
+            onOpenSort={() => setModal({ kind: 'sort' })}
+            onOpenRules={() => setModal({ kind: 'rules' })}
+            activeIds={mgr.activeIds}
+            filteredActiveIds={mgr.filteredActiveIds}
+            inactiveIds={mgr.inactiveIds}
+            catalogById={mgr.catalogById}
+            diagnostics={mgr.diagnostics}
+            userRules={mgr.userRules}
+            modMeta={mgr.modMeta}
+            allTags={mgr.allUserTags}
+            hasActiveFilter={mgr.hasActiveFilter}
+            selectedInactive={mgr.selectedInactive}
+            selectedActive={mgr.selectedActive}
+            manuallyEnabledIds={mgr.manuallyEnabledIds}
+            inspectedId={mgr.inspectedId}
+            gameMajorMinor={mgr.gameVersion.majorMinor}
+            onSelectInactive={(id, e) => mgr.handleRowSelect('inactive', id, mgr.inactiveIds, e)}
+            onSelectActive={(id, e) => mgr.handleRowSelect('active', id, mgr.filteredActiveIds, e)}
+            onInspect={mgr.setInspectedId}
+            onEnableMods={mgr.enableMods}
+            onDisableMods={mgr.disableMods}
+            onApplySmartActivation={mgr.applySmartActivation}
+            onApplySmartDeactivation={mgr.applySmartDeactivation}
+            onMoveBlock={mgr.moveActiveBlock}
+            onReorderActive={mgr.reorderActive}
+            onClearToOfficial={mgr.clearToOfficial}
+            onRevert={mgr.revertToSaved}
+            onUpdateUserRules={mgr.updateUserRules}
+            onUpdateModMeta={mgr.updateModMeta}
+            onBatchUpdateModMeta={mgr.batchUpdateModMeta}
+            onToggleFavorite={mgr.toggleFavorite}
+            onUpdateProtection={mgr.updateModProtection}
+            activeGroups={mgr.activeProfileGroups}
+            onCreateGroup={mgr.createGroup}
+            onRenameGroup={mgr.renameGroup}
+            onDeleteGroup={mgr.deleteGroup}
+            onToggleGroupCollapsed={mgr.toggleGroupCollapsed}
+            onSetAllGroupsCollapsed={mgr.setAllGroupsCollapsed}
+            onAssignModsToGroup={mgr.assignModsToGroup}
+            onRemoveModsFromGroups={mgr.removeModsFromGroups}
+            onRefresh={mgr.refreshAll}
+            onToast={mgr.showToast}
+          />
+        </>
+      )}
 
       <ModalBoundary key={isWorkshopTab(tool) ? 'workshop' : tool} onClose={() => setModal(null)}>
         {modal?.kind === 'issues' && mgr.diagnostics && (
@@ -445,19 +499,6 @@ const Workspace: React.FC = () => {
             onExplain={focusId => setModal({ kind: 'sort', focusId })}
             onAnalyze={focusId => setModal({ kind: 'conflicts', focusId })}
             onInspect={mgr.setInspectedId}
-            onClose={() => setModal(null)}
-          />
-        )}
-
-        {modal?.kind === 'multiplayer' && (
-          <MultiplayerModal
-            activeIds={mgr.activeIds}
-            catalogById={mgr.catalogById}
-            onInspect={mgr.setInspectedId}
-            onEnableMods={mgr.enableMods}
-            onDisableMods={mgr.disableMods}
-            onApplyOrder={mgr.commitActiveIds}
-            onToast={mgr.showToast}
             onClose={() => setModal(null)}
           />
         )}

@@ -7,3 +7,4 @@ export type * from './profiles.js';
 export * from './frozen.js';
 export type * from './snapshots.js';
 export * from './portablePacks.js';
+export * from './multiplayer.js';

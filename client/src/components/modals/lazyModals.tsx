@@ -5,6 +5,7 @@ import { ModalShell } from './ModalShell';
 // the app is open. Reloading the page would otherwise lose the current draft.
 export { SaveConfigModal } from './SaveConfigModal';
 export type { UpdatesView } from './UpdatesModal';
+export type { MultiplayerTab } from '../multiplayer/MultiplayerWorkspace';
 
 function defer<P extends object>(load: () => Promise<ComponentType<P>>) {
   return lazy(async () => ({ default: await load() }));
@@ -23,7 +24,7 @@ export const LaunchValidationModal = defer(() => import('./LaunchValidationModal
 export const LogViewerModal = defer(() => import('./LogViewerModal').then(m => m.LogViewerModal));
 export const ModListsModal = defer(() => import('./ModListsModal').then(m => m.ModListsModal));
 export const ModPacksModal = defer(() => import('./ModPacksModal').then(m => m.ModPacksModal));
-export const MultiplayerModal = defer(() => import('./MultiplayerModal').then(m => m.MultiplayerModal));
+export const MultiplayerWorkspace = defer(() => import('../multiplayer/MultiplayerWorkspace').then(m => m.MultiplayerWorkspace));
 export const ProfilesModal = defer(() => import('./ProfilesModal').then(m => m.ProfilesModal));
 export const RulesModal = defer(() => import('./RulesModal').then(m => m.RulesModal));
 export const SavesModal = defer(() => import('./SavesModal').then(m => m.SavesModal));

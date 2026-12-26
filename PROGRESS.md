@@ -4,9 +4,15 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
-- **Branch** — At the last check, `main` was at `eab9cf0`, one commit ahead of `origin/main`. The audit, Wave 1 and Wave 2 changes are together in the working tree.
-- **Completed** — Wave 2 covers content conflict analysis (#05), sorting explanations (#40) and interactive cycle resolution (#41) with dependency graph integration.
-- **Last updated** — `2026-12-25`
+- **Branch** — At the last check, `main` was at `eab9cf0`, one commit ahead of `origin/main`. The audit, Wave 1, Wave 2, and Multiplayer workspace tab changes are together in the working tree.
+- **Completed** — Replaced `MultiplayerModal` with a top-level **Multiplayer** workspace tab (core Harmony/Multiplayer toggles, configurable `MPCompat_*` GitHub catalog download/update/toggle into `localModsPath`, `ColonyTogetherPrivate/host-settings.json` editor with backups, Player Sync, and ColonyTogether audit panels). Prior Wave 2 covered content conflict analysis (#05), sorting explanations (#40) and interactive cycle resolution (#41).
+- **Last updated** — `2026-12-26`
+
+## Multiplayer workspace tab verification
+
+- **Scope** — Added `shared/multiplayer.ts`, `server/src/services/mpCompatRepo.ts`, `server/src/services/colonyTogetherHostSettings.ts`, `server/src/routes/multiplayer.ts`, `client/src/utils/mpCompatFixes.ts`, and `client/src/components/multiplayer/` (`MultiplayerWorkspace.tsx`, `CompatFixesPanel.tsx`, `MultiplayerSettingsPanel.tsx`, `ColonyTogetherAuditPanels.tsx`); wired into `TopBar.tsx`, `App.tsx`, `lazyModals.tsx`, `api.ts`, `localMetrics.ts`, `config.ts`, `routes/api.ts`, `routes/settings.ts`, `shared/index.ts`, and `shared/types.ts`; removed `client/src/components/modals/MultiplayerModal.tsx`.
+- **Tests** — Added `server/src/__tests__/mpCompatRepo.test.ts` (7 tests covering slug parsing, runtime file filtering, GitHub catalog fetch/cache, install/backup/rollback, host-settings read/save preserving unknown keys, and HTTP routes) and `client/src/utils/mpCompatFixes.test.ts` (3 tests covering sort/filter/search/summary).
+- **Checks** — `npm.cmd run typecheck` passed; `npm.cmd test` passed (71 files, 397 passed, 1 skipped opt-in benchmark); `npm.cmd run build` passed (`MultiplayerWorkspace` lazy chunk 63.75 kB, initial `index` 305.75 kB + `react` 221.28 kB); `py -3 -B server/scripts/test_steamworks_ugc.py` passed (26 tests); `git diff --check` clean. Skipped: optional real `todds` integration test and live browser/GitHub check (tests used disposable temp dirs and mocked `fetch`).
 
 ## Next session
 

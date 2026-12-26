@@ -1,0 +1,416 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseGitHubRepoSlug, type ModRecord } from '#shared';
+import { DataStore } from '../config.js';
+import {
+  fetchMpCompatCatalog,
+  installMpCompatFixes,
+  isRuntimeModFile,
+  MPCOMPAT_META_FILE,
+} from '../services/mpCompatRepo.js';
+import {
+  readHostSettings,
+  saveHostSettings,
+} from '../services/colonyTogetherHostSettings.js';
+import { registerMultiplayerRoutes } from '../routes/multiplayer.js';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function makeModRecord(partial: Partial<ModRecord> & { packageId: string; name: string }): ModRecord {
+  const lower = partial.packageId.toLowerCase();
+  return {
+    modKey: partial.modKey ?? `ws:${partial.workshopId ?? lower}`,
+    packageId: partial.packageId,
+    packageIdLower: lower,
+    name: partial.name,
+    authors: partial.authors ?? ['Author'],
+    description: partial.description ?? '',
+    supportedVersions: partial.supportedVersions ?? ['1.7'],
+    versionFolders: partial.versionFolders ?? ['1.7'],
+    dependencies: partial.dependencies ?? [],
+    loadBefore: partial.loadBefore ?? [],
+    loadAfter: partial.loadAfter ?? [],
+    forceLoadBefore: partial.forceLoadBefore ?? [],
+    forceLoadAfter: partial.forceLoadAfter ?? [],
+    incompatibleWith: partial.incompatibleWith ?? [],
+    workshopId: partial.workshopId,
+    source: partial.source ?? 'workshop',
+    path: partial.path ?? '/fake/path',
+    folderName: partial.folderName ?? lower,
+    hasPreview: false,
+    sizeBytes: 1024,
+    mtimeMs: 0,
+    contentFootprint: {
+      hasAssemblies: true,
+      assemblyCount: 1,
+      assemblyNames: ['Test.dll'],
+      hasPatches: false,
+      hasDefs: false,
+      hasLanguages: false,
+    },
+  };
+}
+
+function makeMockFetch(files: Record<string, string | Uint8Array>, treeSha = 'commit-1', folderShas: Record<string, string> = {}) {
+  return vi.fn(async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/git/trees/')) {
+      const folders = new Set(Object.keys(files).map((f) => f.split('/')[0]));
+      const tree = [
+        ...[...folders].map((folder) => ({
+          path: folder,
+          mode: '040000',
+          type: 'tree' as const,
+          sha: folderShas[folder] ?? `sha-${folder}`,
+        })),
+        ...Object.keys(files).map((rel) => ({
+          path: rel,
+          mode: '100644',
+          type: 'blob' as const,
+          sha: `blob-${rel}`,
+        })),
+      ];
+      return new Response(JSON.stringify({ sha: treeSha, truncated: false, tree }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const rawMatch = url.match(/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[^/]+\/(.+)$/);
+    if (rawMatch) {
+      const rel = rawMatch[1].split('/').map(decodeURIComponent).join('/');
+      if (Object.hasOwn(files, rel)) {
+        const content = files[rel];
+        return new Response(
+          typeof content === 'string' ? content : Buffer.from(content),
+          { status: 200 }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }
+    return new Response('Unexpected URL', { status: 500 });
+  }) as unknown as typeof fetch;
+}
+
+const SAMPLE_ABOUT = `<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>[MPCompat] UI Rethemed - Quests</name>
+  <packageId>mpcompat.lfs.quests</packageId>
+  <modVersion>1.0.0</modVersion>
+  <supportedVersions><li>1.7</li></supportedVersions>
+  <description>Fixes quests UI.</description>
+  <loadAfter>
+    <li>brrainz.harmony</li>
+    <li>Ludeon.RimWorld</li>
+    <li>Rimworld.Multiplayer</li>
+    <li>LazyFridayStudio.UIRethemed.Core</li>
+    <li>LazyFridayStudio.UIRethemed.Quests</li>
+  </loadAfter>
+</ModMetaData>`;
+
+const SAMPLE_COMPAT = JSON.stringify({
+  mod: '[LFS] UI Rethemed - Quests',
+  workshop: '3829391880',
+  status: 'partial',
+  covers: 'Filters quests per colony.',
+  missing: 'Needs live 3-seat verification.',
+  packageId: 'mpcompat.lfs.quests',
+});
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('parseGitHubRepoSlug', () => {
+  it('accepts owner/repo and github.com URLs', () => {
+    expect(parseGitHubRepoSlug('Manaether/ColonyTogether-MPCompat')).toEqual({
+      owner: 'Manaether',
+      repo: 'ColonyTogether-MPCompat',
+      slug: 'Manaether/ColonyTogether-MPCompat',
+    });
+    expect(parseGitHubRepoSlug('https://github.com/Manaether/ColonyTogether-MPCompat.git/')).toEqual({
+      owner: 'Manaether',
+      repo: 'ColonyTogether-MPCompat',
+      slug: 'Manaether/ColonyTogether-MPCompat',
+    });
+  });
+
+  it('rejects non-GitHub hosts, traversal segments, and malformed strings', () => {
+    expect(parseGitHubRepoSlug('https://example.com/a/b')).toBeNull();
+    expect(parseGitHubRepoSlug('../secret')).toBeNull();
+    expect(parseGitHubRepoSlug('only-one-part')).toBeNull();
+    expect(parseGitHubRepoSlug('a/b/c')).toBeNull();
+    expect(parseGitHubRepoSlug('')).toBeNull();
+  });
+});
+
+describe('isRuntimeModFile', () => {
+  it('includes runtime mod files and excludes source/build artifacts', () => {
+    expect(isRuntimeModFile('About/About.xml')).toBe(true);
+    expect(isRuntimeModFile('Assemblies/MPCompat_LfsQuests.dll')).toBe(true);
+    expect(isRuntimeModFile('LoadFolders.xml')).toBe(true);
+    expect(isRuntimeModFile('compat.json')).toBe(true);
+    expect(isRuntimeModFile('1.7/Assemblies/Mod.dll')).toBe(true);
+    expect(isRuntimeModFile('Source/Startup.cs')).toBe(false);
+    expect(isRuntimeModFile('Source/Mod.csproj')).toBe(false);
+    expect(isRuntimeModFile('../escape.dll')).toBe(false);
+    expect(isRuntimeModFile('About\\About.xml')).toBe(false);
+  });
+});
+
+describe('fetchMpCompatCatalog', () => {
+  it('fetches repo tree, caches results, matches targets, and detects install statuses', async () => {
+    const dataDir = makeTempDir('rws-mp-data-');
+    const localModsPath = makeTempDir('rws-mp-mods-');
+    const files = {
+      'MPCompat_LfsQuests/About/About.xml': SAMPLE_ABOUT,
+      'MPCompat_LfsQuests/compat.json': SAMPLE_COMPAT,
+      'MPCompat_LfsQuests/LoadFolders.xml': '<loadFolders />',
+      'MPCompat_LfsQuests/Assemblies/MPCompat_LfsQuests.dll': new Uint8Array([77, 90]),
+      'MPCompat_LfsQuests/Source/Startup.cs': '// ignored source',
+    };
+    const mockFetch = makeMockFetch(files, 'abc1234', { MPCompat_LfsQuests: 'tree-v1' });
+
+    const catalogById: Record<string, ModRecord> = {
+      'lazyfridaystudio.uirethemed.quests': makeModRecord({
+        packageId: 'LazyFridayStudio.UIRethemed.Quests',
+        name: '[LFS] UI Rethemed - Quests',
+        workshopId: '3829391880',
+      }),
+    };
+
+    const first = await fetchMpCompatCatalog({
+      dataDir,
+      localModsPath,
+      catalogById,
+      activeIds: ['lazyfridaystudio.uirethemed.quests'],
+      fetchFn: mockFetch,
+    });
+
+    expect(first.fromCache).toBe(false);
+    expect(first.commitSha).toBe('abc1234');
+    expect(first.fixes).toHaveLength(1);
+    const fix = first.fixes[0];
+    expect(fix.installStatus).toBe('not_installed');
+    expect(fix.targetActive).toBe(true);
+    expect(fix.targetPackageIds).toEqual(['lazyfridaystudio.uirethemed.quests']);
+    expect(fix.repoFileCount).toBe(4);
+
+    // Second call uses cache without hitting fetch.
+    const cached = await fetchMpCompatCatalog({
+      dataDir,
+      localModsPath,
+      catalogById,
+      activeIds: ['lazyfridaystudio.uirethemed.quests'],
+      fetchFn: mockFetch,
+    });
+    expect(cached.fromCache).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(3); // tree + About.xml + compat.json
+
+    // When GitHub fails on forced refresh, fall back to cache with warning.
+    const failingFetch = vi.fn(async () => new Response('rate limit', { status: 403 })) as unknown as typeof fetch;
+    const fallback = await fetchMpCompatCatalog({
+      dataDir,
+      localModsPath,
+      catalogById,
+      activeIds: ['lazyfridaystudio.uirethemed.quests'],
+      forceRefresh: true,
+      fetchFn: failingFetch,
+    });
+    expect(fallback.fromCache).toBe(true);
+    expect(fallback.fixes).toHaveLength(1);
+    expect(fallback.warnings[0]).toContain('cached catalog');
+  });
+});
+
+describe('installMpCompatFixes', () => {
+  it('installs runtime files only, writes metadata, updates with backup, and preserves folder on failure', async () => {
+    const dataDir = makeTempDir('rws-mp-inst-data-');
+    const localModsPath = makeTempDir('rws-mp-inst-mods-');
+    const files = {
+      'MPCompat_LfsQuests/About/About.xml': SAMPLE_ABOUT,
+      'MPCompat_LfsQuests/compat.json': SAMPLE_COMPAT,
+      'MPCompat_LfsQuests/Assemblies/MPCompat_LfsQuests.dll': new Uint8Array([1, 2, 3]),
+      'MPCompat_LfsQuests/Source/Startup.cs': '// should never be written',
+    };
+    const mockFetchV1 = makeMockFetch(files, 'c1', { MPCompat_LfsQuests: 'tree-v1' });
+
+    const installRes = await installMpCompatFixes({
+      folders: ['MPCompat_LfsQuests'],
+      dataDir,
+      localModsPath,
+      fetchFn: mockFetchV1,
+    });
+    expect(installRes.ok).toBe(true);
+    expect(installRes.results[0]).toMatchObject({
+      folderName: 'MPCompat_LfsQuests',
+      packageIdLower: 'mpcompat.lfs.quests',
+      action: 'installed',
+      ok: true,
+    });
+    expect(fs.existsSync(path.join(localModsPath, 'MPCompat_LfsQuests', 'Assemblies', 'MPCompat_LfsQuests.dll'))).toBe(true);
+    expect(fs.existsSync(path.join(localModsPath, 'MPCompat_LfsQuests', 'Source'))).toBe(false);
+    expect(fs.existsSync(path.join(localModsPath, 'MPCompat_LfsQuests', MPCOMPAT_META_FILE))).toBe(true);
+
+    // Refresh catalog with a newer tree SHA -> update_available.
+    const mockFetchV2 = makeMockFetch(
+      { ...files, 'MPCompat_LfsQuests/Assemblies/MPCompat_LfsQuests.dll': new Uint8Array([4, 5, 6]) },
+      'c2',
+      { MPCompat_LfsQuests: 'tree-v2' }
+    );
+    const catalogV2 = await fetchMpCompatCatalog({
+      dataDir,
+      localModsPath,
+      catalogById: {},
+      activeIds: [],
+      forceRefresh: true,
+      fetchFn: mockFetchV2,
+    });
+    expect(catalogV2.fixes[0].installStatus).toBe('update_available');
+
+    // Update overwrites and writes backup.
+    const updateRes = await installMpCompatFixes({
+      folders: ['MPCompat_LfsQuests'],
+      dataDir,
+      localModsPath,
+      fetchFn: mockFetchV2,
+    });
+    expect(updateRes.ok).toBe(true);
+    expect(updateRes.results[0].action).toBe('updated');
+    expect(updateRes.results[0].backupName).toBeTruthy();
+    expect(fs.existsSync(path.join(dataDir, 'mpcompat-backups', updateRes.results[0].backupName!))).toBe(true);
+    expect(
+      fs.readFileSync(path.join(localModsPath, 'MPCompat_LfsQuests', 'Assemblies', 'MPCompat_LfsQuests.dll'))
+    ).toEqual(Buffer.from([4, 5, 6]));
+
+    // Invalid folder traversal name is rejected cleanly.
+    const badRes = await installMpCompatFixes({
+      folders: ['../evil'],
+      dataDir,
+      localModsPath,
+      fetchFn: mockFetchV2,
+    });
+    expect(badRes.ok).toBe(false);
+    expect(badRes.results[0].action).toBe('failed');
+
+    // Download failure leaves the existing installed DLL intact.
+    const brokenFetch = vi.fn(async () => new Response('boom', { status: 500 })) as unknown as typeof fetch;
+    const failedUpdate = await installMpCompatFixes({
+      folders: ['MPCompat_LfsQuests'],
+      dataDir,
+      localModsPath,
+      fetchFn: brokenFetch,
+    });
+    expect(failedUpdate.ok).toBe(false);
+    expect(
+      fs.readFileSync(path.join(localModsPath, 'MPCompat_LfsQuests', 'Assemblies', 'MPCompat_LfsQuests.dll'))
+    ).toEqual(Buffer.from([4, 5, 6]));
+  });
+});
+
+describe('colonyTogetherHostSettings', () => {
+  it('returns exists:false when missing, and merges + backs up when saving', () => {
+    const root = makeTempDir('rws-host-');
+    const configPath = path.join(root, 'Config', 'ModsConfig.xml');
+    const backupsDir = path.join(root, 'backups');
+
+    expect(readHostSettings(configPath).exists).toBe(false);
+    expect(saveHostSettings({ configPath, backupsDir, patch: { OwnClocks: true } }).status).toBe(404);
+
+    const ctDir = path.join(root, 'ColonyTogetherPrivate');
+    fs.mkdirSync(ctDir, { recursive: true });
+    const hostPath = path.join(ctDir, 'host-settings.json');
+    fs.writeFileSync(hostPath, JSON.stringify({
+      ServerName: 'Old',
+      OwnClocks: false,
+      PreparationPoints: { Total: 500 },
+    }), 'utf8');
+
+    const saved = saveHostSettings({
+      configPath,
+      backupsDir,
+      patch: { ServerName: 'New Server', OwnClocks: true },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.backupFilename).toBeTruthy();
+    expect(saved.body.settings).toEqual({
+      ServerName: 'New Server',
+      OwnClocks: true,
+      PreparationPoints: { Total: 500 },
+    });
+    expect(fs.existsSync(path.join(backupsDir, saved.body.backupFilename!))).toBe(true);
+  });
+});
+
+describe('multiplayer HTTP routes', () => {
+  it('serves and updates host settings over Express', async () => {
+    const root = makeTempDir('rws-mp-route-');
+    const dataDir = path.join(root, 'data');
+    const configPath = path.join(root, 'rw', 'Config', 'ModsConfig.xml');
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, '<ModsConfigData />', 'utf8');
+
+    const ctDir = path.join(root, 'rw', 'ColonyTogetherPrivate');
+    fs.mkdirSync(ctDir, { recursive: true });
+    fs.writeFileSync(path.join(ctDir, 'host-settings.json'), JSON.stringify({ ServerName: 'Test', MaxPlayers: 4 }), 'utf8');
+
+    const store = new DataStore(dataDir);
+    store.saveSettings({
+      ...store.getSettings(),
+      configPath,
+      localModsPath: path.join(root, 'mods'),
+    });
+
+    const app = express();
+    app.use(express.json());
+    const router = express.Router();
+    registerMultiplayerRoutes(router, {
+      store,
+      getState: () => ({
+        mods: [],
+        catalogById: {},
+        modsByKey: {},
+        brokenFolders: [],
+        rimSortDbs: {} as never,
+        gameVersion: { full: '1.7', majorMinor: '1.7' },
+      }),
+      rebuildCache: () => { throw new Error('unused'); },
+      invalidateCache: () => {},
+    });
+    app.use('/api', router);
+
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const getRes = await fetch(`http://127.0.0.1:${port}/api/multiplayer/host-settings`);
+      expect(getRes.status).toBe(200);
+      const getBody = await getRes.json() as { settings: { ServerName: string } };
+      expect(getBody.settings.ServerName).toBe('Test');
+
+      const putRes = await fetch(`http://127.0.0.1:${port}/api/multiplayer/host-settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patch: { MaxPlayers: 8 } }),
+      });
+      expect(putRes.status).toBe(200);
+      const putBody = await putRes.json() as { settings: { MaxPlayers: number; ServerName: string } };
+      expect(putBody.settings).toEqual({ ServerName: 'Test', MaxPlayers: 8 });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});

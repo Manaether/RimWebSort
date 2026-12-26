@@ -340,6 +340,8 @@ export interface AppSettings {
   launchMode: LaunchMode;
   launchArgs: string;
   tieBreaker: SortOption;
+  mpCompatRepo?: string;
+  mpCompatBranch?: string;
 }
 
 export interface ModsConfigData {

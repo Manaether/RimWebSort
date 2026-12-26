@@ -7,7 +7,12 @@ import type { BisectSession, DiagnosticsResult } from '../types';
 import { Action, ActionMenu } from './ActionMenu';
 import { WorkshopShortcut, type WorkshopTab } from './WorkshopNavigation';
 
+export type WorkspaceView = 'mods' | 'multiplayer';
+
 interface TopBarProps {
+  activeView: WorkspaceView;
+  multiplayerActive: boolean;
+  onSelectView: (view: WorkspaceView) => void;
   gameVersion: string;
   activeCount: number;
   totalModsCount: number;
@@ -55,6 +60,46 @@ export function TopBar(props: TopBarProps) {
             {props.activeCount} active · {props.totalModsCount} installed
           </div>
         </div>
+      </div>
+
+      <div className="flex items-center gap-1 p-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]" role="tablist" aria-label="Workspace view">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.activeView === 'mods'}
+          onClick={() => props.onSelectView('mods')}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer btn-transition"
+          style={{
+            backgroundColor: props.activeView === 'mods' ? 'var(--bg-surface)' : 'transparent',
+            color: props.activeView === 'mods' ? 'var(--text-primary)' : 'var(--text-secondary)',
+            boxShadow: props.activeView === 'mods' ? '0 1px 2px rgba(0,0,0,0.2)' : 'none',
+          }}
+        >
+          <Boxes size={13} />
+          Mod List
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.activeView === 'multiplayer'}
+          onClick={() => props.onSelectView('multiplayer')}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer btn-transition"
+          style={{
+            backgroundColor: props.activeView === 'multiplayer' ? 'var(--bg-surface)' : 'transparent',
+            color: props.activeView === 'multiplayer' ? 'var(--text-primary)' : 'var(--text-secondary)',
+            boxShadow: props.activeView === 'multiplayer' ? '0 1px 2px rgba(0,0,0,0.2)' : 'none',
+          }}
+        >
+          <Users size={13} />
+          Multiplayer
+          {props.multiplayerActive && (
+            <span
+              className="size-1.5 rounded-full"
+              style={{ backgroundColor: 'var(--success)' }}
+              title="RimWorld Multiplayer is active"
+            />
+          )}
+        </button>
       </div>
 
       <nav aria-label="Mod management" className="flex flex-wrap items-center gap-1 max-[960px]:order-last max-[960px]:w-full min-[960px]:border-l min-[960px]:pl-3 border-[var(--border-subtle)]">

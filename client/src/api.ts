@@ -12,7 +12,11 @@ import type {
   BackupEntry,
   BisectSession,
   BootstrapResponse,
+  ColonyTogetherHostSettingsResponse,
   ColonyTogetherReport,
+  MpCompatCatalogResponse,
+  MpCompatInstallRequest,
+  MpCompatInstallResponse,
   MultiplayerManifest,
   RefreshResponse,
   SteamUgcRequest,
@@ -252,6 +256,27 @@ export const api = {
     }),
   getMultiplayerManifest: (signal?: AbortSignal) =>
     request<MultiplayerManifest>('/api/multiplayer/manifest', { signal }),
+  getMpCompatFixes: (
+    params: { activeIds: string[]; refresh?: boolean; repo?: string; branch?: string },
+    signal?: AbortSignal
+  ) =>
+    request<MpCompatCatalogResponse>('/api/multiplayer/compat-fixes', {
+      signal,
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+  installMpCompatFixes: (payload: MpCompatInstallRequest) =>
+    request<MpCompatInstallResponse>('/api/multiplayer/compat-fixes/install', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getHostSettings: (signal?: AbortSignal) =>
+    request<ColonyTogetherHostSettingsResponse>('/api/multiplayer/host-settings', { signal }),
+  saveHostSettings: (patch: Record<string, unknown>) =>
+    request<ColonyTogetherHostSettingsResponse>('/api/multiplayer/host-settings', {
+      method: 'PUT',
+      body: JSON.stringify({ patch }),
+    }),
 
   getBisect: () => request<BisectSession | null>('/api/bisect'),
   startBisect: (activeIds: string[], pinnedIds: string[]) =>

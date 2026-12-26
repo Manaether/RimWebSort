@@ -29,6 +29,7 @@ export const OPERATION_NAMES = {
   profiles: 'Profiles', snapshots: 'Snapshots', updates: 'Mod updates', logs: 'Game logs',
   bisect: 'Bisect', settings: 'Settings', textures: 'Texture jobs', 'textures/progress': 'Texture polling',
   'multiplayer/manifest': 'Player manifest', 'multiplayer/colony-together': 'Multiplayer audit',
+  'multiplayer/compat-fixes': 'Multiplayer fixes', 'multiplayer/host-settings': 'Multiplayer host settings',
   'workshop/browse': 'Workshop search', 'workshop/subscribed': 'Subscriptions',
   'workshop/item-state': 'Download polling', 'workshop/download': 'Download requests',
   'workshop/sync': 'Subscription sync', 'actions/steam-ugc': 'Steam actions',

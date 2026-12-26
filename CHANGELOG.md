@@ -4,6 +4,8 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Replace the Multiplayer modal with a top-level **Multiplayer** workspace tab alongside **Mod List**. Toggle Harmony and RimWorld Multiplayer directly from the header, browse and install `MPCompat_*` compatibility fixes from a configurable GitHub repository (default `Manaether/ColonyTogether-MPCompat`) into your local mods folder with runtime-only downloads and backups, toggle fixes on/off individually or in bulk, edit `ColonyTogetherPrivate/host-settings.json` with automatic timestamped backups while preserving unknown fields, and access Player Sync and ColonyTogether audit/problem/scan/self-changing-settings panels in one view.
+
 - Scan active mods for overlapping XML definitions, texture paths, assembly filenames and patch targets under Diagnostics → Conflict analyzer. Review file evidence, dismiss findings for the session and locate participants in the graph.
 
 - Inspect the reasons behind moves in Sort, filter constraints by source and preview resolving cycles by removing local rules. Apply reviewed changes explicitly and restore the previous local rules during the session. Ordering cycles have their own orange arrows in the dependency graph.
