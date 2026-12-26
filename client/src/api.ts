@@ -17,6 +17,7 @@ import type {
   MpCompatCatalogResponse,
   MpCompatInstallRequest,
   MpCompatInstallResponse,
+  MpCompatRepoSource,
   MultiplayerManifest,
   RefreshResponse,
   SteamUgcRequest,
@@ -257,7 +258,13 @@ export const api = {
   getMultiplayerManifest: (signal?: AbortSignal) =>
     request<MultiplayerManifest>('/api/multiplayer/manifest', { signal }),
   getMpCompatFixes: (
-    params: { activeIds: string[]; refresh?: boolean; repo?: string; branch?: string },
+    params: {
+      activeIds: string[];
+      refresh?: boolean;
+      repo?: string;
+      branch?: string;
+      repos?: MpCompatRepoSource[];
+    },
     signal?: AbortSignal
   ) =>
     request<MpCompatCatalogResponse>('/api/multiplayer/compat-fixes', {

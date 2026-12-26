@@ -43,6 +43,98 @@ export function parseGitHubRepoSlug(input: string): ParsedGitHubRepo | null {
   return { owner, repo, slug: `${owner}/${repo}` };
 }
 
+export interface MpCompatRepoSource {
+  id: string;
+  label?: string;
+  repo: string;
+  branch: string;
+  enabled: boolean;
+}
+
+export const DEFAULT_MPCOMPAT_REPOS: MpCompatRepoSource[] = [
+  {
+    id: 'manaether/colonytogether-mpcompat',
+    label: 'Manaether',
+    repo: DEFAULT_MPCOMPAT_REPO,
+    branch: DEFAULT_MPCOMPAT_BRANCH,
+    enabled: true,
+  },
+];
+
+export function normalizeMpCompatRepos(
+  repos?: MpCompatRepoSource[],
+  legacyRepo?: string,
+  legacyBranch?: string
+): MpCompatRepoSource[] {
+  if (repos === undefined) {
+    const parsedLegacy = legacyRepo ? parseGitHubRepoSlug(legacyRepo) : null;
+    if (!parsedLegacy) {
+      return DEFAULT_MPCOMPAT_REPOS.map((r) => ({ ...r }));
+    }
+    const branch = (legacyBranch || DEFAULT_MPCOMPAT_BRANCH).trim() || DEFAULT_MPCOMPAT_BRANCH;
+    return [
+      {
+        id: `${parsedLegacy.slug.toLowerCase()}@${branch}`,
+        label: parsedLegacy.owner,
+        repo: parsedLegacy.slug,
+        branch,
+        enabled: true,
+      },
+    ];
+  }
+
+  const seen = new Set<string>();
+  const normalized: MpCompatRepoSource[] = [];
+  for (const item of repos) {
+    if (!item || typeof item.repo !== 'string') continue;
+    const parsed = parseGitHubRepoSlug(item.repo);
+    if (!parsed) continue;
+    const branch = (typeof item.branch === 'string' && item.branch.trim())
+      ? item.branch.trim()
+      : DEFAULT_MPCOMPAT_BRANCH;
+    const key = `${parsed.slug.toLowerCase()}@${branch}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const id = (typeof item.id === 'string' && item.id.trim())
+      ? item.id.trim()
+      : key;
+    const label = typeof item.label === 'string' && item.label.trim()
+      ? item.label.trim()
+      : undefined;
+    normalized.push({
+      id,
+      ...(label ? { label } : {}),
+      repo: parsed.slug,
+      branch,
+      enabled: Boolean(item.enabled),
+    });
+  }
+  return normalized;
+}
+
+export interface MpCompatRepoStatus {
+  id: string;
+  label?: string;
+  repo: string;
+  branch: string;
+  enabled: boolean;
+  commitSha: string | null;
+  fetchedAt: string;
+  fromCache: boolean;
+  fixCount: number;
+  warnings: string[];
+  error?: string;
+}
+
+export interface MpCompatAlternateSource {
+  sourceId: string;
+  sourceLabel?: string;
+  repo: string;
+  branch: string;
+  folderName: string;
+  treeSha: string;
+}
+
 export type MpCompatInstallStatus =
   | 'not_installed'
   | 'installed'
@@ -66,6 +158,12 @@ export interface MpCompatFixEntry {
   missing: string;
   repoTreeSha: string;
   repoFileCount: number;
+  sourceId: string;
+  sourceRepo: string;
+  sourceBranch: string;
+  sourceLabel?: string;
+  installedFromRepo?: string;
+  alternateSources?: MpCompatAlternateSource[];
   installStatus: MpCompatInstallStatus;
   installedSha?: string;
   installedAt?: string;
@@ -82,13 +180,21 @@ export interface MpCompatCatalogResponse {
   fetchedAt: string;
   fromCache: boolean;
   localModsConfigured: boolean;
+  repos: MpCompatRepoStatus[];
   fixes: MpCompatFixEntry[];
   warnings: string[];
   error?: string;
 }
 
+export interface MpCompatInstallTarget {
+  folderName: string;
+  repo?: string;
+  branch?: string;
+}
+
 export interface MpCompatInstallRequest {
-  folders: string[];
+  folders?: string[];
+  items?: MpCompatInstallTarget[];
   repo?: string;
   branch?: string;
 }
@@ -96,6 +202,8 @@ export interface MpCompatInstallRequest {
 export interface MpCompatInstallItemResult {
   folderName: string;
   packageIdLower?: string;
+  repo?: string;
+  branch?: string;
   ok: boolean;
   action: 'installed' | 'updated' | 'failed';
   backupName?: string;

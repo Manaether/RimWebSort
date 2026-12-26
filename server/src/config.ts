@@ -1,4 +1,10 @@
-import { DEFAULT_MPCOMPAT_BRANCH, DEFAULT_MPCOMPAT_REPO, STEAM_APP_ID } from '#shared';
+import {
+  DEFAULT_MPCOMPAT_BRANCH,
+  DEFAULT_MPCOMPAT_REPO,
+  DEFAULT_MPCOMPAT_REPOS,
+  normalizeMpCompatRepos,
+  STEAM_APP_ID,
+} from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -103,6 +109,7 @@ export function detectDefaultSettings(): AppSettings {
     tieBreaker: 'preserveOrder',
     mpCompatRepo: DEFAULT_MPCOMPAT_REPO,
     mpCompatBranch: DEFAULT_MPCOMPAT_BRANCH,
+    mpCompatRepos: DEFAULT_MPCOMPAT_REPOS.map((r) => ({ ...r })),
   };
 }
 
@@ -156,7 +163,13 @@ export class DataStore {
   getSettings(): AppSettings {
     const defaults = detectDefaultSettings();
     const saved = readJsonSafe<Partial<AppSettings>>(path.join(this.dataDir, 'settings.json'), {});
-    return { ...defaults, ...saved };
+    const merged: AppSettings = { ...defaults, ...saved };
+    merged.mpCompatRepos = normalizeMpCompatRepos(
+      saved.mpCompatRepos,
+      saved.mpCompatRepo,
+      saved.mpCompatBranch
+    );
+    return merged;
   }
 
   saveSettings(settings: AppSettings): AppSettings {

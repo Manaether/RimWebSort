@@ -2,6 +2,7 @@ import type { MpCompatFixEntry } from '../types';
 
 export type MpCompatFilter =
   | 'all'
+  | 'recommended'
   | 'for_active'
   | 'installed'
   | 'updates'
@@ -12,6 +13,7 @@ export interface MpCompatSummary {
   installed: number;
   active: number;
   forActiveMods: number;
+  recommended: number;
   missingForActive: number;
   updatesAvailable: number;
   inactiveForActive: number;
@@ -21,8 +23,20 @@ export function isInstalledStatus(status: MpCompatFixEntry['installStatus']): bo
   return status !== 'not_installed';
 }
 
+export function isRecommendedFix(fix: MpCompatFixEntry): boolean {
+  if (!fix.targetActive) return false;
+  return (
+    !isInstalledStatus(fix.installStatus) ||
+    !fix.installedActive ||
+    fix.installStatus === 'update_available'
+  );
+}
+
 export function sortMpCompatFixes(fixes: MpCompatFixEntry[]): MpCompatFixEntry[] {
   return [...fixes].sort((a, b) => {
+    const aRec = isRecommendedFix(a);
+    const bRec = isRecommendedFix(b);
+    if (aRec !== bRec) return aRec ? -1 : 1;
     if (a.targetActive !== b.targetActive) return a.targetActive ? -1 : 1;
     const aUpdate = a.installStatus === 'update_available';
     const bUpdate = b.installStatus === 'update_available';
@@ -37,11 +51,16 @@ export function sortMpCompatFixes(fixes: MpCompatFixEntry[]): MpCompatFixEntry[]
 export function filterMpCompatFixes(
   fixes: MpCompatFixEntry[],
   filter: MpCompatFilter,
-  search: string
+  search: string,
+  sourceId = 'all'
 ): MpCompatFixEntry[] {
   const q = search.trim().toLowerCase();
   return fixes.filter((fix) => {
+    if (sourceId !== 'all' && fix.sourceId !== sourceId) return false;
     switch (filter) {
+      case 'recommended':
+        if (!isRecommendedFix(fix)) return false;
+        break;
       case 'for_active':
         if (!fix.targetActive) return false;
         break;
@@ -63,6 +82,8 @@ export function filterMpCompatFixes(
       fix.targetModName,
       fix.targetWorkshopId ?? '',
       fix.targetPackageIds.join(' '),
+      fix.sourceRepo,
+      fix.sourceLabel ?? '',
       fix.covers,
       fix.missing,
     ].join(' ').toLowerCase();
@@ -74,6 +95,7 @@ export function summarizeMpCompatFixes(fixes: MpCompatFixEntry[]): MpCompatSumma
   let installed = 0;
   let active = 0;
   let forActiveMods = 0;
+  let recommended = 0;
   let missingForActive = 0;
   let updatesAvailable = 0;
   let inactiveForActive = 0;
@@ -83,6 +105,7 @@ export function summarizeMpCompatFixes(fixes: MpCompatFixEntry[]): MpCompatSumma
     if (inst) installed++;
     if (fix.installedActive) active++;
     if (fix.installStatus === 'update_available') updatesAvailable++;
+    if (isRecommendedFix(fix)) recommended++;
     if (fix.targetActive) {
       forActiveMods++;
       if (!inst) missingForActive++;
@@ -95,6 +118,7 @@ export function summarizeMpCompatFixes(fixes: MpCompatFixEntry[]): MpCompatSumma
     installed,
     active,
     forActiveMods,
+    recommended,
     missingForActive,
     updatesAvailable,
     inactiveForActive,

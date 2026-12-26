@@ -274,10 +274,7 @@ const Workspace: React.FC = () => {
             activeIds={mgr.activeIds}
             catalogById={mgr.catalogById}
             settings={mgr.settings}
-            onSettingsSaved={async (next) => {
-              mgr.setSettings(next);
-              await mgr.refreshAll();
-            }}
+            onSettingsSaved={mgr.setSettings}
             onRefresh={mgr.refreshAll}
             onInspect={(id) => {
               mgr.setInspectedId(id);

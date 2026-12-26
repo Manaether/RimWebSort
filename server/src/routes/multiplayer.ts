@@ -8,11 +8,20 @@ import { fetchMpCompatCatalog, installMpCompatFixes } from '../services/mpCompat
 import { readHostSettings, saveHostSettings } from '../services/colonyTogetherHostSettings.js';
 
 export function registerMultiplayerRoutes(router: Router, { store, getState, invalidateCache }: RouteContext) {
+  const repoSourceSchema = z.object({
+    id: z.string(),
+    label: z.string().optional(),
+    repo: z.string(),
+    branch: z.string(),
+    enabled: z.boolean(),
+  });
+
   const catalogSchema = z.object({
     activeIds: z.array(z.string()).optional(),
     refresh: z.boolean().optional(),
     repo: z.string().optional(),
     branch: z.string().optional(),
+    repos: z.array(repoSourceSchema).max(20).optional(),
   });
 
   router.post('/multiplayer/compat-fixes', async (req: Request, res: Response) => {
@@ -23,6 +32,7 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
       const state = getState();
       const activeIds = data.activeIds ?? readModsConfig(settings.configPath).activeMods;
       const result = await fetchMpCompatCatalog({
+        repos: data.repos ?? (data.repo ? undefined : settings.mpCompatRepos),
         repoInput: data.repo ?? settings.mpCompatRepo,
         branch: data.branch ?? settings.mpCompatBranch,
         dataDir: store.dataDir,
@@ -37,8 +47,15 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
     }
   });
 
+  const installItemSchema = z.object({
+    folderName: z.string().min(1),
+    repo: z.string().optional(),
+    branch: z.string().optional(),
+  });
+
   const installSchema = z.object({
-    folders: z.array(z.string().min(1)).min(1).max(50),
+    folders: z.array(z.string().min(1)).max(50).optional(),
+    items: z.array(installItemSchema).max(50).optional(),
     repo: z.string().optional(),
     branch: z.string().optional(),
   });
@@ -46,10 +63,15 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
   router.post('/multiplayer/compat-fixes/install', async (req: Request, res: Response) => {
     const data = parseBody(installSchema, req.body, res);
     if (!data) return;
+    if (!((data.items && data.items.length > 0) || (data.folders && data.folders.length > 0))) {
+      res.status(400).json({ error: 'Provide at least one item or folder to install.' });
+      return;
+    }
     try {
       const settings = store.getSettings();
       const result = await installMpCompatFixes({
         folders: data.folders,
+        items: data.items,
         repoInput: data.repo ?? settings.mpCompatRepo,
         branch: data.branch ?? settings.mpCompatBranch,
         dataDir: store.dataDir,

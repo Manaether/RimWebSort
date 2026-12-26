@@ -1,4 +1,5 @@
 import type { LaunchMode, BisectOutcome, ModSource, SortOption, SteamUgcAction, DeletableModSource } from './constants.js';
+import type { MpCompatRepoSource } from './multiplayer.js';
 
 export interface ModDependency {
   packageId: string;
@@ -342,6 +343,7 @@ export interface AppSettings {
   tieBreaker: SortOption;
   mpCompatRepo?: string;
   mpCompatBranch?: string;
+  mpCompatRepos?: MpCompatRepoSource[];
 }
 
 export interface ModsConfigData {

@@ -13,8 +13,19 @@ export interface PlayerSyncProps {
 }
 
 export function PlayerSyncPanel({
-  visible, activeIds, catalogById, onEnableMods, onApplyOrder, onToast,
-}: PlayerSyncProps & { visible: boolean }) {
+  visible,
+  activeIds,
+  catalogById,
+  onEnableMods,
+  onApplyOrder,
+  onToast,
+  onCopyWorkshopIds,
+  copyingWorkshop,
+}: PlayerSyncProps & {
+  visible: boolean;
+  onCopyWorkshopIds?: () => void;
+  copyingWorkshop?: boolean;
+}) {
   const {
     report: ownManifest, loading: ownManifestLoading, error: ownManifestError, reload: loadOwnManifest,
   } = useReport(visible ? api.getMultiplayerManifest : null);
@@ -49,7 +60,21 @@ export function PlayerSyncPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold">Your saved manifest</span>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            {onCopyWorkshopIds && (
+              <button
+                type="button"
+                onClick={onCopyWorkshopIds}
+                disabled={copyingWorkshop || activeIds.length === 0}
+                className="px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer btn-transition disabled:opacity-50"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {copyingWorkshop ? 'Copying…' : 'Copy Workshop IDs'}
+              </button>
+            )}
             <button
               type="button"
               onClick={loadOwnManifest}

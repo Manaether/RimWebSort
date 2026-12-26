@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseGitHubRepoSlug, type ModRecord } from '#shared';
+import { normalizeMpCompatRepos, parseGitHubRepoSlug, type ModRecord } from '#shared';
 import { DataStore } from '../config.js';
 import {
   fetchMpCompatCatalog,
@@ -316,6 +316,137 @@ describe('installMpCompatFixes', () => {
     expect(
       fs.readFileSync(path.join(localModsPath, 'MPCompat_LfsQuests', 'Assemblies', 'MPCompat_LfsQuests.dll'))
     ).toEqual(Buffer.from([4, 5, 6]));
+  });
+});
+
+describe('normalizeMpCompatRepos', () => {
+  it('migrates legacy repo/branch, falls back to default, validates and deduplicates arrays', () => {
+    const def = normalizeMpCompatRepos(undefined);
+    expect(def).toHaveLength(1);
+    expect(def[0].repo).toBe('Manaether/ColonyTogether-MPCompat');
+
+    const migrated = normalizeMpCompatRepos(undefined, 'https://github.com/Foo/Bar', 'dev');
+    expect(migrated).toEqual([
+      { id: 'foo/bar@dev', label: 'Foo', repo: 'Foo/Bar', branch: 'dev', enabled: true },
+    ]);
+
+    const deduped = normalizeMpCompatRepos([
+      { id: 'a', label: 'Primary', repo: 'Owner/Repo', branch: 'main', enabled: true },
+      { id: 'b', label: 'Dup', repo: 'owner/repo', branch: 'main', enabled: false },
+      { id: 'c', label: 'Bad', repo: 'https://example.com/x/y', branch: 'main', enabled: true },
+    ]);
+    expect(deduped).toEqual([
+      { id: 'a', label: 'Primary', repo: 'Owner/Repo', branch: 'main', enabled: true },
+    ]);
+
+    expect(normalizeMpCompatRepos([])).toEqual([]);
+  });
+});
+
+describe('multi-repo fetch and install', () => {
+  it('fetches multiple repos in parallel, deduplicates by priority, isolates failures, skips disabled, and installs targeted items', async () => {
+    const dataDir = makeTempDir('rws-mp-multi-data-');
+    const localModsPath = makeTempDir('rws-mp-multi-mods-');
+
+    const secondAbout = SAMPLE_ABOUT
+      .replace('[MPCompat] UI Rethemed - Quests', '[MPCompat] UI Rethemed - Quests (Community)');
+    const uniqueAbout = `<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>[MPCompat] Extra Mod</name>
+  <packageId>mpcompat.extra</packageId>
+  <supportedVersions><li>1.7</li></supportedVersions>
+  <loadAfter><li>some.extra</li></loadAfter>
+</ModMetaData>`;
+
+    const multiFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/repos/Broken/Repo/')) {
+        return new Response('not found', { status: 404 });
+      }
+      if (url.includes('/repos/Primary/Repo/git/trees/')) {
+        return new Response(JSON.stringify({
+          sha: 'c-primary',
+          truncated: false,
+          tree: [
+            { path: 'MPCompat_LfsQuests', mode: '040000', type: 'tree', sha: 'p-tree-1' },
+            { path: 'MPCompat_LfsQuests/About/About.xml', mode: '100644', type: 'blob', sha: 'b1' },
+            { path: 'MPCompat_LfsQuests/Assemblies/Fix.dll', mode: '100644', type: 'blob', sha: 'b2' },
+          ],
+        }), { status: 200 });
+      }
+      if (url.includes('/repos/Community/Repo/git/trees/')) {
+        return new Response(JSON.stringify({
+          sha: 'c-community',
+          truncated: false,
+          tree: [
+            { path: 'MPCompat_LfsQuests', mode: '040000', type: 'tree', sha: 'c-tree-1' },
+            { path: 'MPCompat_LfsQuests/About/About.xml', mode: '100644', type: 'blob', sha: 'b3' },
+            { path: 'MPCompat_Extra', mode: '040000', type: 'tree', sha: 'c-tree-2' },
+            { path: 'MPCompat_Extra/About/About.xml', mode: '100644', type: 'blob', sha: 'b4' },
+            { path: 'MPCompat_Extra/Assemblies/Extra.dll', mode: '100644', type: 'blob', sha: 'b5' },
+          ],
+        }), { status: 200 });
+      }
+      if (url.includes('/Primary/Repo/') && url.endsWith('MPCompat_LfsQuests/About/About.xml')) {
+        return new Response(SAMPLE_ABOUT, { status: 200 });
+      }
+      if (url.includes('/Community/Repo/') && url.endsWith('MPCompat_LfsQuests/About/About.xml')) {
+        return new Response(secondAbout, { status: 200 });
+      }
+      if (url.includes('/Community/Repo/') && url.endsWith('MPCompat_Extra/About/About.xml')) {
+        return new Response(uniqueAbout, { status: 200 });
+      }
+      if (url.includes('/Community/Repo/') && url.endsWith('MPCompat_Extra/Assemblies/Extra.dll')) {
+        return new Response(Buffer.from([9, 8, 7]), { status: 200 });
+      }
+      return new Response('unexpected: ' + url, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const catalog = await fetchMpCompatCatalog({
+      repos: [
+        { id: 'primary', label: 'Primary', repo: 'Primary/Repo', branch: 'main', enabled: true },
+        { id: 'community', label: 'Community', repo: 'Community/Repo', branch: 'main', enabled: true },
+        { id: 'broken', label: 'Broken', repo: 'Broken/Repo', branch: 'main', enabled: true },
+        { id: 'disabled', label: 'Disabled', repo: 'Disabled/Repo', branch: 'main', enabled: false },
+      ],
+      dataDir,
+      localModsPath,
+      catalogById: {},
+      activeIds: [],
+      fetchFn: multiFetch,
+    });
+
+    expect(catalog.error).toBeUndefined();
+    expect(catalog.repos).toHaveLength(4);
+    expect(catalog.repos.find((r) => r.id === 'broken')?.error).toContain('404');
+    expect(catalog.repos.find((r) => r.id === 'disabled')?.enabled).toBe(false);
+    expect(catalog.fixes).toHaveLength(2);
+
+    const quests = catalog.fixes.find((f) => f.packageIdLower === 'mpcompat.lfs.quests')!;
+    expect(quests.sourceRepo).toBe('Primary/Repo');
+    expect(quests.alternateSources).toHaveLength(1);
+    expect(quests.alternateSources?.[0].repo).toBe('Community/Repo');
+
+    const extra = catalog.fixes.find((f) => f.packageIdLower === 'mpcompat.extra')!;
+    expect(extra.sourceRepo).toBe('Community/Repo');
+
+    const installRes = await installMpCompatFixes({
+      items: [{ folderName: 'MPCompat_Extra', repo: 'Community/Repo', branch: 'main' }],
+      dataDir,
+      localModsPath,
+      fetchFn: multiFetch,
+    });
+    expect(installRes.ok).toBe(true);
+    expect(installRes.results[0]).toMatchObject({
+      folderName: 'MPCompat_Extra',
+      repo: 'Community/Repo',
+      packageIdLower: 'mpcompat.extra',
+      action: 'installed',
+      ok: true,
+    });
+    expect(
+      fs.readFileSync(path.join(localModsPath, 'MPCompat_Extra', 'Assemblies', 'Extra.dll'))
+    ).toEqual(Buffer.from([9, 8, 7]));
   });
 });
 
