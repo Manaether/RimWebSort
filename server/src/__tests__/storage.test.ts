@@ -41,7 +41,9 @@ describe('storage analyzer', () => {
     write(path.join(local.path, tex, 'Author.dds'), 'author');
     write(path.join(local.path, 'Assemblies', 'Main.DLL'), 'binary');
     write(path.join(local.path, 'About', 'Preview.png'), 'image');
-    const manifest = textureFiles.readTextureManifest(fs.realpathSync(local.path), data).manifest;
+    // Match the native path used by the texture writer and storage scanner. On
+    // Windows, realpathSync can retain a short (8.3) name in the temp directory.
+    const manifest = textureFiles.readTextureManifest(await fs.promises.realpath(local.path), data).manifest;
     write(manifest, JSON.stringify({
       [path.join(tex, 'A.dds')]: hash('old'),
       [path.join(tex, 'B.dds')]: { outputHash: hash('current'), sourceHash: hash('source'), options: DEFAULT_TEXTURE_OPTIONS },
