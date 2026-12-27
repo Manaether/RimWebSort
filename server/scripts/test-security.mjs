@@ -1,5 +1,5 @@
 // Run after a production build. Use a fresh browser profile and a throwaway library.
-import { chromium } from 'playwright-core';
+import { chromium, firefox } from 'playwright-core';
 import express from 'express';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -34,11 +34,19 @@ try {
   store.saveSettings(settings);
 
   const security = securityBoundary(server.address().port, false, () => {});
+  const url = new URL(security.launchUrl());
+  url.searchParams.set('test', 'private-query');
+  let leakedReferrer = false;
+  app.use((req, _res, next) => {
+    if (req.headers.referer && req.headers.referer !== url.origin + '/') leakedReferrer = true;
+    next();
+  });
   app.use(security.boundary, jsonBody);
   app.use('/api', createApiRouter(store));
   app.use(express.static('dist/client'), safeError);
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-background-networking'] });
-  const url = new URL(security.launchUrl());
+  browser = process.argv.includes('--firefox')
+    ? await firefox.launch({ headless: true })
+    : await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-background-networking'] });
   async function context() {
     const profile = await browser.newContext();
     profile.setDefaultTimeout(10000);
@@ -49,7 +57,12 @@ try {
   const profile = await context();
   const tab = await profile.newPage();
   const settingsButton = '[aria-label="Settings & paths"]';
-  await tab.goto(url.href);
+  const [result] = await Promise.all([
+    tab.waitForResponse(response =>
+      response.url() === url.origin + '/api/diagnostics' && response.request().method() === 'POST'),
+    tab.goto(url.href),
+  ]);
+  if (!result.ok()) throw Error(`Browser diagnostics POST returned ${result.status()}.`);
   await tab.waitForSelector(settingsButton);
   if (new URL(tab.url()).hash) throw Error('Launch fragment remained in the address bar.');
   await tab.reload();
@@ -107,6 +120,7 @@ try {
   const isolated = await (await context()).newPage();
   await isolated.goto(url.origin);
   await isolated.getByText(/Open RimWebSort from the launcher/).waitFor();
+  if (leakedReferrer) throw Error('A browser request disclosed more than the local root URL.');
   console.log('Separate unauthenticated context stayed locked.');
 } catch (error) {
   console.error(error.name, String(error.message).split('Call log')[0].replace(/[a-f0-9]{64}/g, '[redacted]').slice(0, 320));

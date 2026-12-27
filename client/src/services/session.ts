@@ -1,5 +1,10 @@
 // Keep credentials scoped to this origin and tab. A second tab can ask an open tab.
 const key = 'rws.session';
+// Firefox can send Origin: null on same-origin POSTs under the page's
+// no-referrer policy. Send only the local root, never the page path or query.
+const localRequest = {
+  mode: 'same-origin', redirect: 'error', referrerPolicy: 'same-origin', referrer: '/',
+} as const;
 let channel: BroadcastChannel | undefined;
 export function saveSession(value: string) {
   if (!/^[a-f0-9]{64}$/.test(value)) throw new Error('Invalid session');
@@ -18,7 +23,7 @@ export async function connectSession() {
     };
   }
   if (launch) {
-    const response = await fetch('/api/session', { method: 'POST', headers: { 'X-RWS-Launch': launch }, redirect: 'error' });
+    const response = await fetch('/api/session', { ...localRequest, method: 'POST', headers: { 'X-RWS-Launch': launch } });
     if (!response.ok) throw new Error('Launch expired');
     saveSession((await response.json()).session);
     return;
@@ -41,7 +46,7 @@ export function localFetch(url: string, init?: RequestInit) {
   const headers = new Headers(init?.headers);
   headers.set('X-RWS-Session', sessionStorage.getItem(key) ?? '');
   headers.set('Content-Type', 'application/json');
-  return fetch(url, { ...init, headers, redirect: 'error', mode: 'same-origin', cache: 'no-store' });
+  return fetch(url, { ...init, ...localRequest, headers, cache: 'no-store' });
 }
 
 // The library endpoint sends only "changed" events and comment heartbeats.

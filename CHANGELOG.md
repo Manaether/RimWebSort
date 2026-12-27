@@ -4,6 +4,8 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Fixed “Unexpected request origin” in Firefox during startup diagnostics, scans and other local actions.
+
 - Manage GitHub repositories in **Local Mods** and **Multiplayer → Compat Fixes**. Each catalog has its own source priorities. Both support reviewed installs, updates and optional private access through GitHub CLI.
 
 - Open a protected local browser session through the default browser. On Windows, type `copy` in the launcher to copy a private link if the browser fails to open. Settings now includes repository controls, security activity and optional DLL comparisons.

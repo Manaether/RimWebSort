@@ -29,6 +29,10 @@ jobs:
         run: npm.cmd run build
       - name: Check local browser access with Chrome
         run: npm.cmd run test:browser
+      - name: Install Playwright Firefox
+        run: node node_modules/playwright-core/cli.js install firefox
+      - name: Check local browser access with Firefox
+        run: npm.cmd run test:browser -- --firefox
       - name: Upload build output
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
