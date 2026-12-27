@@ -1,9 +1,11 @@
+import { safeXml } from '../security/filesystem.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
 import type { SaveFileSummary } from '../types.js';
 
 const xmlParser = new XMLParser({
+  maxNestedTags: 96,
   ignoreAttributes: false,
   trimValues: true,
   parseTagValue: false,
@@ -63,7 +65,7 @@ export function parseSaveFileMeta(filePath: string): SaveFileSummary {
   }
 
   try {
-    const parsed = xmlParser.parse(metaXml.replace(/^\uFEFF/, '')) as Record<string, unknown>;
+    const parsed = xmlParser.parse(safeXml(metaXml).replace(/^\uFEFF/, '')) as Record<string, unknown>;
     const savegame = (parsed.savegame || {}) as Record<string, unknown>;
     const meta = (savegame.meta || {}) as Record<string, unknown>;
     const gameVersion = typeof meta.gameVersion === 'string' ? meta.gameVersion.trim() : '';

@@ -3,6 +3,7 @@ import {
   DEFAULT_MPCOMPAT_BRANCH,
   DEFAULT_MPCOMPAT_REPOS,
   parseGitHubRepoSlug,
+  type GithubModScope,
   type MpCompatRepoSource,
   type MpCompatRepoStatus,
 } from '#shared';
@@ -19,15 +20,17 @@ import type { AppSettings } from '../../types';
 import { ToggleSwitch } from './HostSettingsPanel';
 
 interface CompatSourcesDrawerProps {
+  scope?: GithubModScope;
   settings: AppSettings;
   repos: MpCompatRepoSource[];
   statuses: MpCompatRepoStatus[];
   onSettingsSaved: (next: AppSettings) => void;
-  onReposChanged: (next: MpCompatRepoSource[]) => void;
+  onReposChanged: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
 
 export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
+  scope = 'multiplayer',
   settings,
   repos,
   statuses,
@@ -35,6 +38,7 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
   onReposChanged,
   onToast,
 }) => {
+  const isLocal = scope === 'local';
   const [repoInput, setRepoInput] = useState('');
   const [branchInput, setBranchInput] = useState(DEFAULT_MPCOMPAT_BRANCH);
   const [labelInput, setLabelInput] = useState('');
@@ -47,13 +51,15 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
     try {
       const saved = await api.saveSettings({
         ...settings,
-        mpCompatRepos: next,
+        [isLocal ? 'localModRepos' : 'mpCompatRepos']: next,
       });
       onSettingsSaved(saved);
-      onReposChanged(saved.mpCompatRepos ?? next);
+      onReposChanged();
       if (message) onToast('success', message);
+      return true;
     } catch (err) {
       onToast('error', (err as Error).message);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -72,12 +78,12 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
       onToast('info', `${parsed.slug}@${branch} is already in your sources.`);
       return;
     }
-    const label = labelInput.trim() || parsed.owner;
+    const label = labelInput.trim() || (isLocal ? parsed.slug : parsed.owner);
     const next: MpCompatRepoSource[] = [
       ...repos,
       { id: key, label, repo: parsed.slug, branch, enabled: true },
     ];
-    await persistRepos(next, `Added ${parsed.slug}@${branch}`);
+    if (!await persistRepos(next, `Added ${parsed.slug}@${branch}`)) return;
     setRepoInput('');
     setBranchInput(DEFAULT_MPCOMPAT_BRANCH);
     setLabelInput('');
@@ -116,12 +122,12 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-semibold">
-          Compat Repositories
+          {isLocal ? 'GitHub Repositories' : 'Compat Repositories'}
           <span className="ml-2 font-normal text-[11px]" style={{ color: 'var(--text-muted)' }}>
             Higher rows take priority when two repos provide the same packageId.
           </span>
         </div>
-        <button
+        {!isLocal && <button
           type="button"
           disabled={saving}
           onClick={handleReset}
@@ -130,12 +136,12 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
         >
           <RotateCcw className="w-3 h-3" />
           Reset defaults
-        </button>
+        </button>}
       </div>
 
       {repos.length === 0 ? (
         <div className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>
-          No repositories configured. Add one below or reset defaults.
+          {isLocal ? 'Add a repository with an About/About.xml file at its root or in a mod folder.' : 'No repositories configured. Add one below or reset defaults.'}
         </div>
       ) : (
         <div
@@ -181,7 +187,9 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
                     )}
                     {st && source.enabled && !st.error && (
                       <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                        {st.fixCount} fix{st.fixCount === 1 ? '' : 'es'}
+                        {st.fixCount} {isLocal
+                          ? (st.fixCount === 1 ? 'mod' : 'mods')
+                          : (st.fixCount === 1 ? 'fix' : 'fixes')}
                         {st.fromCache ? ' · cached' : ''}
                       </span>
                     )}
@@ -237,6 +245,7 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
       <form onSubmit={(e) => void handleAdd(e)} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
         <input
           type="text"
+          aria-label="GitHub repository"
           value={repoInput}
           onChange={(e) => setRepoInput(e.target.value)}
           placeholder="owner/repo or https://github.com/owner/repo"
@@ -249,6 +258,7 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
         />
         <input
           type="text"
+          aria-label="Git branch"
           value={branchInput}
           onChange={(e) => setBranchInput(e.target.value)}
           placeholder="main"
@@ -261,6 +271,7 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
         />
         <input
           type="text"
+          aria-label="Repository label"
           value={labelInput}
           onChange={(e) => setLabelInput(e.target.value)}
           placeholder="Label (optional)"
@@ -281,6 +292,10 @@ export const CompatSourcesDrawer: React.FC<CompatSourcesDrawerProps> = ({
           Add
         </button>
       </form>
+      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        Private repositories require GitHub CLI and an entry like <code>owner/repo@main</code> in
+        {' '}<code>data/github-cli-sources.json</code>. Keep access tokens out of this form.
+      </p>
     </section>
   );
 };

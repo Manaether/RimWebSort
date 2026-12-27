@@ -15,11 +15,14 @@
   "scripts": {
     "update:app": "node server/scripts/update-app.mjs",
     "install:todds": "node server/scripts/install-todds.mjs",
-    "dev": "concurrently -k -n SERVER,CLIENT -c cyan,amber \"tsx watch --conditions=development server/src/index.ts --dev\" \"vite --configLoader runner --host 127.0.0.1 --port 5173\"",
+    "dev": "tsx watch --conditions=development server/src/index.ts --dev",
     "build": "npm.cmd run build:client && npm.cmd run build:server",
     "build:client": "vite build --configLoader runner",
     "build:server": "tsc -p server/tsconfig.json",
     "start": "node dist/server/src/index.js",
+    "test:browser": "node server/scripts/test-security.mjs",
+    "test:security": "vitest run --configLoader runner server/src/__tests__/security",
+    "audit:dependencies": "npm audit --audit-level=high",
     "test": "vitest run --configLoader runner",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit"
   },
@@ -28,26 +31,25 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@tanstack/react-virtual": "^3.13.6",
-    "cors": "^2.8.6",
     "express": "^5.1.0",
     "fast-xml-parser": "^5.0.8",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "zod": "^3.25.23"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.6",
-    "@types/cors": "^2.8.17",
     "@types/express": "^5.0.1",
     "@types/node": "^22.15.17",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.3",
     "@vitejs/plugin-react": "^4.4.1",
-    "concurrently": "^9.1.2",
+    "playwright-core": "1.66.1",
     "tailwindcss": "^4.1.6",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
-    "vitest": "^3.1.3"
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
   }
 }

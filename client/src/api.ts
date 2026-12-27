@@ -1,3 +1,4 @@
+import { LibraryStream, localFetch } from './services/session';
 import type {
   LaunchCheck,
   AppSettings,
@@ -62,10 +63,7 @@ export function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
-    ...init,
-  });
+  const res = await localFetch(url, init);
   if (!res.ok) {
     let results: SteamUgcItemResult[] = [];
     let msg = `HTTP ${res.status}`;
@@ -97,7 +95,7 @@ export const api = {
   bootstrap: () => request<BootstrapResponse>('/api/bootstrap'),
   refresh: (fromWatcher = false) =>
     request<RefreshResponse>(fromWatcher ? '/api/refresh?auto=1' : '/api/refresh', { method: 'POST' }),
-  libraryEvents: () => new EventSource('/api/library/events'),
+  libraryEvents: () => new LibraryStream(),
   previewUrl: (modKey: string) => `/api/preview/${encodeURIComponent(modKey)}`,
 
   diagnostics: (activeIds: string[]) =>
@@ -266,6 +264,7 @@ export const api = {
       repo?: string;
       branch?: string;
       repos?: MpCompatRepoSource[];
+      scope?: MpCompatInstallRequest['scope'];
     },
     signal?: AbortSignal
   ) =>
@@ -274,7 +273,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(params),
     }),
-  installMpCompatFixes: (payload: MpCompatInstallRequest) =>
+  previewMpCompatFixes: (payload: MpCompatInstallRequest) =>
+    request<{ reviews: import('#shared').InstallReview[]; reviewId: string }>('/api/multiplayer/compat-fixes/preview', {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+  installMpCompatFixes: (payload: MpCompatInstallRequest & { reviewId: string }) =>
     request<MpCompatInstallResponse>('/api/multiplayer/compat-fixes/install', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -307,8 +310,8 @@ export const api = {
     request<AppUpdateStatus>('/api/app-update/status', { signal }),
   checkAppUpdate: (signal?: AbortSignal) =>
     request<AppUpdateStatus>('/api/app-update/check', { method: 'POST', signal }),
-  applyAppUpdate: () =>
-    request<AppUpdateApplyResponse>('/api/app-update/apply', { method: 'POST' }),
+  applyAppUpdate: (expectedSha: string) =>
+    request<AppUpdateApplyResponse>('/api/app-update/apply', { method: 'POST', body: JSON.stringify({ expectedSha }) }),
 
   saveSettings: (settings: AppSettings) =>
     request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),

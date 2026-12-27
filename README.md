@@ -14,12 +14,14 @@ On Windows, run `install-rimwebsort.bat` once to check or install Node.js 22.12+
 
 ```powershell
 cd ./RimWebSort
-npm.cmd install
+npm.cmd ci --ignore-scripts
 npm.cmd run build
 npm.cmd start
 ```
 
-Then open http://127.0.0.1:4173 in your browser.
+The launcher opens the browser after the local server starts. Press Enter in the terminal for a new tab. If the Windows browser does not open, type `copy` and press Enter to copy a private link, then paste it into your browser. If you have an older server running, close it before starting the updated launcher.
+
+Open **Settings & paths → Security** to manage repository trust, review local activity or compare DLL hashes with another player. See [Using RimWebSort safely](SECURITY.md) for recovery steps and privacy limits.
 
 ## Updating RimWebSort
 
@@ -61,6 +63,29 @@ once, Ctrl-click or Shift-click to select them, then drag one selected row.
 Drag active rows within the load order to reorder them or into Inactive to
 disable them. Dragging a selected row across panels moves the visible selection.
 Use Ctrl+Z to undo the change.
+
+## Installing mods from GitHub
+
+Open **Local Mods → Sources** and enter a GitHub repository, branch and optional label.
+Put the preferred source first when several repositories contain the same package ID.
+**Multiplayer → Compat Fixes** uses the same controls with its own sources and recommendations.
+Removing a source leaves installed files and your active list in place.
+
+A local repository can contain `About/About.xml` at its root or one mod per top-level folder.
+For a root mod the destination folder takes the repository name. Include compiled assemblies
+in the repository. RimWebSort downloads supported runtime files directly from the selected
+commit and does not compile source projects or unpack release archives.
+
+Use **Install** to add files or expand a row for **Install & enable**. Review the destination,
+commit and files before confirming. Save the active list to apply draft changes in RimWorld.
+**Installed · untracked** means the folder or package was detected without matching installation
+metadata. Check the existing copy before using **Sync**. Refresh the catalog to check for updates.
+
+Public sources need no login. For private repositories, sign in with GitHub CLI on the machine
+running RimWebSort. Create `data/github-cli-sources.json` with a JSON array such as
+`["owner/repository@main"]`, then add the same source in the app. Branch names are case-sensitive.
+This local file contains repository names only. Remove an entry to stop using GitHub CLI for it.
+See [Security](SECURITY.md) for trust controls, cache locations and recovery.
 
 ## Checking conflicts and explaining load order
 

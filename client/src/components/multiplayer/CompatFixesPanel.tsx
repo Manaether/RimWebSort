@@ -1,6 +1,8 @@
+import { InstallReviewDialog } from './InstallReviewDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_MPCOMPAT_REPOS,
+  type GithubModScope,
   type MpCompatCatalogResponse,
   type MpCompatFixEntry,
   type MpCompatInstallTarget,
@@ -31,6 +33,7 @@ import { ToggleSwitch } from './HostSettingsPanel';
 
 interface CompatFixesPanelProps {
   visible: boolean;
+  scope?: GithubModScope;
   activeIds: string[];
   catalogById: Record<string, ModRecord>;
   settings: AppSettings;
@@ -44,6 +47,7 @@ interface CompatFixesPanelProps {
 
 export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
   visible,
+  scope = 'multiplayer',
   activeIds,
   catalogById,
   settings,
@@ -54,12 +58,17 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
   onRefresh,
   onToast,
 }) => {
+  const isLocal = scope === 'local';
+  const itemName = isLocal ? 'mod' : 'fix';
+  const itemsName = isLocal ? 'mods' : 'fixes';
+  const catalogName = isLocal ? 'GitHub mods' : 'compatibility fixes';
   const configuredRepos = useMemo<MpCompatRepoSource[]>(
-    () => settings.mpCompatRepos ?? DEFAULT_MPCOMPAT_REPOS,
-    [settings.mpCompatRepos]
+    () => isLocal ? settings.localModRepos ?? [] : settings.mpCompatRepos ?? DEFAULT_MPCOMPAT_REPOS,
+    [isLocal, settings.localModRepos, settings.mpCompatRepos]
   );
 
-  const [catalog, setCatalog] = useState<MpCompatCatalogResponse | null>(null);
+  const [review, setReview] = useState<{ rows: import('#shared').InstallReview[]; finish: (ok: boolean) => void }>();
+  const [catalogResult, setCatalogResult] = useState<{ key: string; data: MpCompatCatalogResponse }>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [installingKeys, setInstallingKeys] = useState<Set<string>>(() => new Set());
@@ -68,53 +77,57 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
   const [search, setSearch] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const loadedKeyRef = useRef<string>('');
+  const catalogRequestId = useRef(0);
+  const pendingReview = useRef<{ abandon: () => void } | null>(null);
   const activeIdsRef = useRef<string[]>(activeIds);
   activeIdsRef.current = activeIds;
 
   const reposKey = useMemo(
-    () => JSON.stringify(configuredRepos.map((r) => [r.id, r.repo, r.branch, r.enabled])),
-    [configuredRepos]
+    () => JSON.stringify([scope, configuredRepos]),
+    [scope, configuredRepos]
   );
+  const catalog = catalogResult?.key === reposKey ? catalogResult.data : null;
 
   const loadCatalog = useCallback(
     async (
       forceRefresh = false,
-      signal?: AbortSignal,
-      overrideRepos?: MpCompatRepoSource[]
+      signal?: AbortSignal
     ) => {
-      const targetRepos = overrideRepos ?? configuredRepos;
-      const targetKey = JSON.stringify(targetRepos.map((r) => [r.id, r.repo, r.branch, r.enabled]));
+      const requestId = ++catalogRequestId.current;
+      const isCurrent = () => !signal?.aborted && requestId === catalogRequestId.current;
       setLoading(true);
       setError(null);
       try {
         const data = await api.getMpCompatFixes(
-          { activeIds: activeIdsRef.current, refresh: forceRefresh, repos: targetRepos },
+          { activeIds: activeIdsRef.current, refresh: forceRefresh, repos: configuredRepos, scope },
           signal
         );
-        if (signal?.aborted) return;
-        setCatalog(data);
+        if (!isCurrent()) return;
+        setCatalogResult({ key: reposKey, data });
         if (data.error) {
           setError(data.error);
         }
-        loadedKeyRef.current = targetKey;
       } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-        setError((err as Error).message);
+        if (isCurrent()) setError((err as Error).message);
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     },
-    [configuredRepos]
+    [configuredRepos, reposKey, scope]
   );
 
   useEffect(() => {
     if (!visible) return;
-    if (catalog && loadedKeyRef.current === reposKey) return;
+    if (catalogResult?.key === reposKey) return;
     const controller = new AbortController();
     void loadCatalog(false, controller.signal);
     return () => controller.abort();
-  }, [visible, reposKey, catalog, loadCatalog]);
+  }, [visible, reposKey, catalogResult?.key, loadCatalog]);
+
+  useEffect(() => {
+    if (!visible) return;
+    return () => pendingReview.current?.abandon();
+  }, [visible]);
 
   const activeSet = useMemo(
     () => new Set(activeIds.map((id) => id.toLowerCase())),
@@ -129,11 +142,12 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
     if (!catalog) return [];
     const modsList = Object.values(catalogById);
     const enriched = catalog.fixes.map((fix) => {
-      const targetMod =
+      const targetMod = isLocal ? undefined : (
         (fix.targetWorkshopId
           ? modsList.find((m) => m.workshopId === fix.targetWorkshopId)
           : undefined) ??
-        fix.targetPackageIds.map((id) => catalogById[id]).find(Boolean);
+        fix.targetPackageIds.map((id) => catalogById[id]).find(Boolean)
+      );
       const localMod = catalogById[fix.packageIdLower];
       const installStatus =
         fix.installStatus === 'not_installed' && localMod
@@ -149,7 +163,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
       };
     });
     return sortMpCompatFixes(enriched);
-  }, [catalog, catalogById, activeSet]);
+  }, [catalog, catalogById, activeSet, isLocal]);
 
   const summary = useMemo(() => summarizeMpCompatFixes(liveFixes), [liveFixes]);
   const filteredFixes = useMemo(
@@ -159,6 +173,8 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
 
   const installItems = async (items: MpCompatInstallTarget[], enableAfter: boolean) => {
     if (items.length === 0) return;
+    const approval = new AbortController();
+    pendingReview.current = { abandon: () => approval.abort() };
     const keys = items.map((item) => `${item.repo ?? ''}:${item.folderName}`);
     setInstallingKeys((prev) => {
       const next = new Set(prev);
@@ -166,7 +182,16 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
       return next;
     });
     try {
-      const res = await api.installMpCompatFixes({ items });
+      const { reviews, reviewId } = await api.previewMpCompatFixes({ items, scope });
+      if (approval.signal.aborted) return;
+      const confirmed = await new Promise<boolean>((finish) => {
+        approval.signal.addEventListener('abort', () => finish(false), { once: true });
+        setReview({ rows: reviews, finish });
+      });
+      setReview(undefined);
+      pendingReview.current = null;
+      if (!confirmed || approval.signal.aborted) return;
+      const res = await api.installMpCompatFixes({ items, reviewId, scope });
       const succeeded = res.results.filter((r) => r.ok);
       const failed = res.results.filter((r) => !r.ok);
 
@@ -181,7 +206,9 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
           }
         }
         await loadCatalog(false);
-        const label = succeeded.length === 1 ? succeeded[0].folderName : `${succeeded.length} fixes`;
+        const label = succeeded.length === 1
+          ? succeeded[0].folderName
+          : `${succeeded.length} ${itemsName}`;
         onToast(
           'success',
           enableAfter ? `Installed & enabled ${label}.` : `Installed/updated ${label}.`
@@ -192,12 +219,13 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
         const first = failed[0];
         onToast(
           'error',
-          `Failed to install ${failed.length} fix(es): ${first.folderName} — ${first.error || 'unknown error'}`
+          `Failed to install ${failed.length} ${failed.length === 1 ? itemName : itemsName}: ${first.folderName} — ${first.error || 'unknown error'}`
         );
       }
     } catch (err) {
-      onToast('error', (err as Error).message);
+      if (!approval.signal.aborted) onToast('error', (err as Error).message);
     } finally {
+      pendingReview.current = null;
       setInstallingKeys((prev) => {
         const next = new Set(prev);
         for (const k of keys) next.delete(k);
@@ -236,7 +264,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
 
   const filterButtons: Array<[MpCompatFilter, string]> = [
     ['all', `All (${summary.total})`],
-    ['recommended', `Recommended (${summary.recommended})`],
+    isLocal ? ['active', `Active (${summary.active})`] : ['recommended', `Recommended (${summary.recommended})`],
     ['installed', `Installed (${summary.installed})`],
     ['updates', `Updates (${summary.updatesAvailable})`],
   ];
@@ -276,6 +304,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
 
   return (
     <div className="space-y-3">
+      {review && <InstallReviewDialog {...review} title={`Review ${catalogName}`} />}
       {/* Compact single toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[200px]">
@@ -287,7 +316,8 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search fixes by name, target mod, or packageId..."
+            aria-label={`Search ${catalogName}`}
+            placeholder={isLocal ? 'Search mods by name, repository, or package ID...' : 'Search fixes by name, target mod, or packageId...'}
             className="w-full pl-8 pr-2.5 py-1.5 rounded-md border outline-none text-xs"
             style={{
               backgroundColor: 'var(--bg-surface)',
@@ -382,14 +412,12 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
       {/* Inline multi-repo source drawer */}
       {sourcesOpen && (
         <CompatSourcesDrawer
+          scope={scope}
           settings={settings}
           repos={configuredRepos}
           statuses={catalog?.repos ?? []}
           onSettingsSaved={onSettingsSaved}
-          onReposChanged={(next) => {
-            setSourceFilter('all');
-            void loadCatalog(false, undefined, next);
-          }}
+          onReposChanged={() => setSourceFilter('all')}
           onToast={onToast}
         />
       )}
@@ -420,13 +448,13 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
           className="rounded-md border p-3 text-xs"
           style={{ backgroundColor: 'var(--danger-bg)', borderColor: 'var(--danger)', color: 'var(--danger)' }}
         >
-          Failed to load compatibility fixes: {error}
+          Failed to load {catalogName}: {error}
         </div>
       )}
 
       {loading && !catalog && (
         <div className="p-8 text-center text-xs" style={{ color: 'var(--text-secondary)' }}>
-          Loading compatibility fixes from GitHub...
+          Loading {catalogName}{isLocal ? '...' : ' from GitHub...'}
         </div>
       )}
 
@@ -439,9 +467,13 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
             color: 'var(--text-muted)',
           }}
         >
-          {enabledRepoCount === 0
+          {configuredRepos.length === 0 && isLocal ? (
+            <button type="button" className="font-medium underline cursor-pointer" onClick={() => setSourcesOpen(true)}>
+              Add a GitHub repository
+            </button>
+          ) : enabledRepoCount === 0
             ? 'All repositories are disabled. Open Sources to enable one.'
-            : 'No compatibility fixes match the current filter.'}
+            : `No ${catalogName} match the current filter.`}
         </div>
       )}
 
@@ -456,6 +488,9 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
             const isInstalled = isInstalledStatus(fix.installStatus);
             const isInstalling = installingKeys.has(`${fix.sourceRepo}:${fix.folderName}`);
             const isExpanded = expanded.has(rowKey);
+            const sourcePath = fix.repoRoot ? '' : `/${encodeURIComponent(fix.folderName)}`;
+            const sourceUrl = `https://github.com/${fix.sourceRepo}/tree/${encodeURIComponent(fix.sourceBranch)}${sourcePath}`;
+            const description = isLocal ? fix.description : fix.covers;
 
             return (
               <div key={rowKey} style={{ borderColor: 'var(--border-subtle)' }}>
@@ -463,21 +498,23 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                   {/* Left: identity & subtle contextual badges */}
                   <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-semibold text-xs truncate">{fix.name}</span>
-                    <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                      for{' '}
-                      {fix.targetModIdLower ? (
-                        <button
-                          type="button"
-                          onClick={() => onInspect(fix.targetModIdLower!)}
-                          className="hover:underline cursor-pointer"
-                          style={{ color: 'var(--text-secondary)' }}
-                        >
-                          {fix.targetModName}
-                        </button>
-                      ) : (
-                        <span style={{ color: 'var(--text-secondary)' }}>{fix.targetModName}</span>
-                      )}
-                    </span>
+                    {!isLocal && (
+                      <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        for{' '}
+                        {fix.targetModIdLower ? (
+                          <button
+                            type="button"
+                            onClick={() => onInspect(fix.targetModIdLower!)}
+                            className="hover:underline cursor-pointer"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            {fix.targetModName}
+                          </button>
+                        ) : (
+                          <span style={{ color: 'var(--text-secondary)' }}>{fix.targetModName}</span>
+                        )}
+                      </span>
+                    )}
 
                     {fix.installStatus === 'update_available' && (
                       <span
@@ -492,10 +529,15 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                         className="px-1.5 py-0.5 rounded text-[10px] font-medium"
                         style={{ backgroundColor: 'var(--info-bg)', color: 'var(--info)' }}
                       >
-                        Local
+                        {isLocal ? 'Installed · untracked' : 'Local'}
                       </span>
                     )}
-                    {!fix.targetInstalled && (
+                    {isLocal && fix.installStatus === 'installed' && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px]" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>
+                        Installed
+                      </span>
+                    )}
+                    {!isLocal && !fix.targetInstalled && (
                       <span
                         className="px-1.5 py-0.5 rounded text-[10px]"
                         style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}
@@ -503,7 +545,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                         Target missing
                       </span>
                     )}
-                    {showSourceBadges && (
+                    {(showSourceBadges || isLocal) && (
                       <span
                         className="px-1.5 py-0.5 rounded text-[10px] font-mono"
                         style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
@@ -518,8 +560,8 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                     {!isInstalled ? (
                       <button
                         type="button"
-                        disabled={isInstalling || !catalog?.localModsConfigured}
-                        onClick={() => void installItems([toTarget(fix)], true)}
+                        disabled={busy || !catalog?.localModsConfigured}
+                        onClick={() => void installItems([toTarget(fix)], !isLocal)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer disabled:opacity-50 btn-transition"
                         style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                       >
@@ -531,7 +573,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                         {fix.installStatus === 'update_available' && (
                           <button
                             type="button"
-                            disabled={isInstalling || !catalog?.localModsConfigured}
+                            disabled={busy || !catalog?.localModsConfigured}
                             onClick={() => void installItems([toTarget(fix)], false)}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer disabled:opacity-50 btn-transition"
                             style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
@@ -570,12 +612,12 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                     className="px-3 py-2.5 border-t space-y-2 text-[11px]"
                     style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                   >
-                    {fix.covers && (
-                      <p className="leading-relaxed" style={{ color: 'var(--text-primary)' }}>
-                        {fix.covers}
+                    {description && (
+                      <p className="leading-relaxed whitespace-pre-line" style={{ color: 'var(--text-primary)' }}>
+                        {description}
                       </p>
                     )}
-                    {fix.missing && (
+                    {!isLocal && fix.missing && (
                       <div>
                         <span className="font-semibold" style={{ color: 'var(--warning)' }}>Limitations: </span>
                         <span style={{ color: 'var(--text-secondary)' }}>{fix.missing}</span>
@@ -596,11 +638,11 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                         </span>
                       )}
                       <span>{fix.repoFileCount} runtime file(s)</span>
-                      {fix.status && fix.status !== 'unknown' && (
+                      {!isLocal && fix.status && fix.status !== 'unknown' && (
                         <span className="uppercase">{fix.status}</span>
                       )}
                       <a
-                        href={`https://github.com/${fix.sourceRepo}/tree/${encodeURIComponent(fix.sourceBranch)}/${encodeURIComponent(fix.folderName)}`}
+                        href={sourceUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 font-mono hover:underline"
@@ -619,18 +661,18 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                       {!isInstalled ? (
                         <button
                           type="button"
-                          disabled={isInstalling || !catalog?.localModsConfigured}
-                          onClick={() => void installItems([toTarget(fix)], false)}
+                          disabled={busy || !catalog?.localModsConfigured}
+                          onClick={() => void installItems([toTarget(fix)], isLocal)}
                           className="px-2 py-1 rounded text-[11px] border cursor-pointer disabled:opacity-50"
                           style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
                         >
-                          Download only
+                          {isLocal ? 'Install & enable' : 'Download only'}
                         </button>
                       ) : (
                         fix.installStatus === 'installed_untracked' && (
                           <button
                             type="button"
-                            disabled={isInstalling || !catalog?.localModsConfigured}
+                            disabled={busy || !catalog?.localModsConfigured}
                             onClick={() => void installItems([toTarget(fix)], false)}
                             className="px-2 py-1 rounded text-[11px] border cursor-pointer disabled:opacity-50"
                             style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
@@ -679,7 +721,8 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
       {catalog && filteredFixes.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
           <span className="tabular-nums">
-            {summary.installed} installed · {summary.active} active · {summary.missingForActive} missing for active mods
+            {summary.installed} installed · {summary.active} active
+            {!isLocal && ` · ${summary.missingForActive} missing for active mods`}
           </span>
           <div className="flex items-center gap-3">
             {allActiveFixIds.length > 0 && (
@@ -688,7 +731,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                 disabled={busy}
                 onClick={() => {
                   onDisableMods(allActiveFixIds);
-                  onToast('info', `Disabled ${allActiveFixIds.length} compat fix(es).`);
+                  onToast('info', `Disabled ${allActiveFixIds.length} ${isLocal ? 'mod(s)' : 'compat fix(es)'}.`);
                 }}
                 className="hover:underline cursor-pointer disabled:opacity-50"
                 style={{ color: 'var(--danger)' }}

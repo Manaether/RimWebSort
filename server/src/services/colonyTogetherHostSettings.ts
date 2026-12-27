@@ -1,3 +1,4 @@
+import { localPath, writeRoot } from '../security/filesystem.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ColonyTogetherHostSettingsResponse } from '#shared';
@@ -12,8 +13,8 @@ export function readHostSettings(configPath: string): ColonyTogetherHostSettings
   const filePath = resolveHostSettingsPath(configPath);
   let stat: fs.Stats;
   try {
-    stat = fs.statSync(filePath);
-    if (!stat.isFile()) {
+    stat = fs.statSync(localPath(filePath));
+    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) {
       return { exists: false, path: filePath, mtimeMs: 0, settings: null };
     }
   } catch {
@@ -79,10 +80,10 @@ export function saveHostSettings(opts: {
     };
   }
 
-  ensureDir(opts.backupsDir);
+  ensureDir(writeRoot(opts.backupsDir));
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupFilename = `host-settings.${stamp}.json`;
-  fs.copyFileSync(current.path, path.join(opts.backupsDir, backupFilename));
+  fs.copyFileSync(current.path, path.join(opts.backupsDir, backupFilename), fs.constants.COPYFILE_EXCL);
 
   const merged: Record<string, unknown> = { ...current.settings, ...opts.patch };
   writeJsonAtomic(current.path, merged);

@@ -4,9 +4,23 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
-- **Branch** — At the last check, `main` was at `eab9cf0`, one commit ahead of `origin/main`. The audit, Wave 1, Wave 2, and Multiplayer workspace tab changes are together in the working tree.
+- **Branch** — The GitHub mod workspace, security and library changes build on `main` at `9f38acc`. Local settings and GitHub CLI source permissions stay in the ignored data directory.
 - **Completed** — Added an in-app **Update RimWebSort** button (`TopBar` + `SettingsModal` + `AppUpdateModal`), shared contract (`shared/appUpdate.ts`), backend updater service (`server/src/services/appUpdater.ts`) with staged builds, rollback-safe swap, dev hot-reload mode, and detached Windows-safe production restart finisher, plus `/api/app-update/{status,check,apply}` routes. Previously replaced `MultiplayerModal` with a refonted top-level **Multiplayer** workspace tab: slim 1-row header with core Multiplayer/Harmony pill toggles, 4 focused sections (**Compat Fixes**, **Host Settings**, **Player Sync**, **Diagnostics**), dynamic prioritized multi-repo `MPCompat_*` GitHub sources (`mpCompatRepos` with v2 per-repo cache and alternate-source installs), compact scannable compat rows, and `HostSettingsPanel` with toggle switches and ColonyTogether enum dropdowns. Prior Wave 2 covered content conflict analysis (#05), sorting explanations (#40) and interactive cycle resolution (#41).
-- **Last updated** — `2026-12-26`
+- **Last updated** — `2026-12-27`
+
+## Local Mods and MPCompat
+
+- Both workspaces use the same source drawer, filters, reviewed installer and backups. Local discovery uses `localModRepos` and a separate cache. It supports a root mod or one mod per top-level directory without requiring Multiplayer. See [README.md](README.md) for private source setup.
+- Checked private access against a real repository and matched the downloaded assembly to the installed file. Chrome exercised source creation, review, installation, switching workspaces and source removal with a disposable library and simulated GitHub responses.
+- Type checking, production build and 26 simulated Steamworks tests passed. With the scan benchmark enabled, all 439 tests passed using `npm.cmd test -- --maxWorkers=4`. Two updater tests had failed in temporary Git checkouts on an earlier run concurrent with the build.
+
+## Local security implementation
+
+- The Windows launcher now uses the default URL handler, checks for a successful session exchange and offers a manual clipboard command. Verified the native Windows path with a temporary loopback page and a real default-browser session.
+
+- See [SECURITY.md](SECURITY.md) and [SECURITY_ROADMAP.md](SECURITY_ROADMAP.md). Local session enforcement, folder recovery, compatibility review, DLL inventory, update protections and CI changes are in the working tree.
+- The full Windows test run with the scan benchmark enabled passed 426 tests, including the two installed todds checks. The simulated Steamworks suite passed 26 tests. Type checking, an isolated production build and Chrome smoke checks on both production and Vite passed. The dependency audit reported no known vulnerabilities.
+- The running installation was left in place. Relaunch with the updated batch file after closing the old server. GitHub release publication and live Steam mutations were deliberately excluded. Work stayed serial in this side conversation.
 
 ## Multiplayer workspace tab verification
 

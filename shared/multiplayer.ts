@@ -43,6 +43,8 @@ export function parseGitHubRepoSlug(input: string): ParsedGitHubRepo | null {
   return { owner, repo, slug: `${owner}/${repo}` };
 }
 
+export type GithubModScope = 'multiplayer' | 'local';
+
 export interface MpCompatRepoSource {
   id: string;
   label?: string;
@@ -143,6 +145,7 @@ export type MpCompatInstallStatus =
 
 export interface MpCompatFixEntry {
   folderName: string;
+  repoRoot?: boolean;
   packageId: string;
   packageIdLower: string;
   name: string;
@@ -192,7 +195,20 @@ export interface MpCompatInstallTarget {
   branch?: string;
 }
 
+export interface InstallReview {
+  folderName: string;
+  repo: string;
+  branch: string;
+  commit: string;
+  trust: 'built-in' | 'trusted' | 'unverified';
+  replacing: boolean;
+  destination: string;
+  files: Array<{ name: string; sha256: string; size: number; kind: 'managed' | 'native' | 'unknown' | 'data' }>;
+}
+
 export interface MpCompatInstallRequest {
+  scope?: GithubModScope;
+  reviewId?: string;
   folders?: string[];
   items?: MpCompatInstallTarget[];
   repo?: string;

@@ -110,6 +110,7 @@ export function detectDefaultSettings(): AppSettings {
     mpCompatRepo: DEFAULT_MPCOMPAT_REPO,
     mpCompatBranch: DEFAULT_MPCOMPAT_BRANCH,
     mpCompatRepos: DEFAULT_MPCOMPAT_REPOS.map((r) => ({ ...r })),
+    localModRepos: [],
   };
 }
 
@@ -147,7 +148,7 @@ export function readJsonSafe<T>(filePath: string, fallback: T): T {
 export function writeJsonAtomic(filePath: string, data: unknown): void {
   ensureDir(path.dirname(filePath));
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', flag: 'wx' });
   fs.renameSync(tmpPath, filePath);
 }
 
@@ -164,6 +165,7 @@ export class DataStore {
     const defaults = detectDefaultSettings();
     const saved = readJsonSafe<Partial<AppSettings>>(path.join(this.dataDir, 'settings.json'), {});
     const merged: AppSettings = { ...defaults, ...saved };
+    merged.localModRepos = normalizeMpCompatRepos(saved.localModRepos ?? []);
     merged.mpCompatRepos = normalizeMpCompatRepos(
       saved.mpCompatRepos,
       saved.mpCompatRepo,

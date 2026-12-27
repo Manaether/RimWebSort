@@ -12,6 +12,7 @@ vi.mock('../engine/steamworks.js', () => ({ runSteamUgcAction: vi.fn() }));
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  vi.clearAllMocks();
   vi.restoreAllMocks();
   while (tempDirs.length > 0) {
     fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });

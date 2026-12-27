@@ -6,7 +6,7 @@ import { readModSettings, validateModSettings } from './configFiles.js';
 import { userRulesSchema } from './editorSchemas.js';
 
 type Catalog = ReturnType<RouteContext['getState']>;
-const ruleFields = userRulesSchema.shape.rules.valueSchema.omit({ comment: true });
+const ruleFields = userRulesSchema.shape.rules.def.valueType.omit({ comment: true });
 
 function workshopHint(id?: string) {
   return id && /^\d+$/.test(id) ? id : undefined;

@@ -344,6 +344,7 @@ export interface AppSettings {
   mpCompatRepo?: string;
   mpCompatBranch?: string;
   mpCompatRepos?: MpCompatRepoSource[];
+  localModRepos?: MpCompatRepoSource[];
 }
 
 export interface ModsConfigData {

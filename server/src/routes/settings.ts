@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { localPath, writeRoot, inside } from '../security/filesystem.js';
+import { launchArguments } from '../security/processExecution.js';
 import { userRulesSchema, modMetaSchema, modGroupSchema } from '../services/editorSchemas.js';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
@@ -40,7 +43,7 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
   });
 
   router.put('/mod-groups', (req: Request, res: Response) => {
-    const data = parseBody(z.record(z.array(modGroupSchema)), req.body, res);
+    const data = parseBody(z.record(z.string(), z.array(modGroupSchema)), req.body, res);
     if (!data) return;
     store.saveModGroups(data);
     res.json(data);
@@ -75,6 +78,14 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
     res.json(store.getSettings());
   });
 
+  const repositories = z.array(z.object({
+    id: z.string(),
+    label: z.string().optional(),
+    repo: z.string(),
+    branch: z.string(),
+    enabled: z.boolean(),
+  })).max(20).optional();
+
   router.put('/settings', (req: Request, res: Response) => {
     const schema = z.object({
       autoUpdateApp: z.boolean().default(false),
@@ -92,21 +103,29 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
       tieBreaker: z.enum(SORT_OPTIONS),
       mpCompatRepo: z.string().optional(),
       mpCompatBranch: z.string().optional(),
-      mpCompatRepos: z
-        .array(
-          z.object({
-            id: z.string(),
-            label: z.string().optional(),
-            repo: z.string(),
-            branch: z.string(),
-            enabled: z.boolean(),
-          })
-        )
-        .max(20)
-        .optional(),
+      mpCompatRepos: repositories,
+      localModRepos: repositories,
     });
     const data = parseBody(schema, req.body, res);
     if (!data) return;
+    try {
+      for (const dir of [data.rimWorldPath, data.workshopPath, data.localModsPath, data.savesPath, data.rimSortDataPath])
+        if (dir) writeRoot(dir);
+      for (const file of [data.configPath, data.playerLogPath]) if (file) localPath(file);
+      if (data.configPath && path.basename(data.configPath).toLowerCase() !== 'modsconfig.xml')
+        throw new Error('Select ModsConfig.xml.');
+      if (data.localModsPath && data.workshopPath && (inside(data.localModsPath, data.workshopPath) || inside(data.workshopPath, data.localModsPath)))
+        throw new Error('Local and Workshop mod folders must be separate.');
+      for (const root of [data.localModsPath, data.workshopPath]) {
+        if (!root) continue;
+        if ([data.savesPath, data.configPath && path.dirname(data.configPath), store.dataDir,
+          data.rimWorldPath && path.join(data.rimWorldPath, 'Data')].some(other => other && (inside(root, other) || inside(other, root))))
+          throw new Error('Mod folders cannot overlap saves, game data, configuration or application data.');
+      }
+      launchArguments(data.launchArgs);
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message }); return;
+    }
     if (data.mpCompatRepos !== undefined) {
       const normalized = normalizeMpCompatRepos(data.mpCompatRepos);
       data.mpCompatRepos = normalized;
@@ -116,6 +135,7 @@ export function registerSettingsRoutes(router: Router, { store, invalidateCache 
         data.mpCompatBranch = primary.branch;
       }
     }
+    data.localModRepos = normalizeMpCompatRepos(data.localModRepos ?? store.getSettings().localModRepos ?? []);
     const saved = store.saveSettings(data);
     invalidateCache();
     res.json(saved);

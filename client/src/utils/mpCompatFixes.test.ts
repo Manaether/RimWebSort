@@ -107,4 +107,10 @@ describe('mpCompatFixes utils', () => {
       inactiveForActive: 1,
     });
   });
+
+  it('filters active repository mods independently of compatibility targets', () => {
+    const activeMod = makeFix({ name: 'Active mod', installStatus: 'installed', installedActive: true, targetPackageIds: [] });
+    const inactiveMod = makeFix({ name: 'Inactive mod', installStatus: 'installed', targetPackageIds: [] });
+    expect(filterMpCompatFixes([activeMod, inactiveMod], 'active', '')).toEqual([activeMod]);
+  });
 });

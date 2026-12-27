@@ -33,7 +33,7 @@ function prepareBuild(stage, revision) {
   const archive = path.join(stage, 'source.tar');
   git('archive', '--format=tar', '--output', archive, revision);
   execFileSync('tar.exe', ['-xf', 'source.tar'], { cwd: stage });
-  for (const command of ['npm.cmd ci --include=dev --no-audit --no-fund', 'npm.cmd run build']) {
+  for (const command of ['npm.cmd ci --ignore-scripts --include=dev --no-audit --no-fund', 'npm.cmd run build']) {
     execFileSync('cmd.exe', ['/d', '/c', command], { cwd: stage, stdio: 'inherit' });
   }
   for (const entry of ['client/index.html', 'server/src/index.js', 'shared/index.js']) {

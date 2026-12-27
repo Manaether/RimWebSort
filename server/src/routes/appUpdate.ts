@@ -35,9 +35,14 @@ export function registerAppUpdateRoutes(
     }
   });
 
-  router.post('/app-update/apply', async (_req: Request, res: Response) => {
+  router.post('/app-update/apply', async (req: Request, res: Response) => {
     try {
-      const { response, startRestart } = await updater.applyUpdate();
+      const expected = req.body?.expectedSha;
+      if (!/^[a-f0-9]{40}$/.test(expected ?? '')) {
+        res.status(400).json({ error: 'Check the update revision before applying.' });
+        return;
+      }
+      const { response, startRestart } = await updater.applyUpdate(expected);
       if (startRestart && options.onRequestRestart) {
         const restart = options.onRequestRestart;
         res.once('finish', () => restart(startRestart));

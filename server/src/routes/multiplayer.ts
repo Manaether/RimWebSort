@@ -1,3 +1,5 @@
+import type { InstallReview } from '#shared';
+import { Reviews } from '../security/downloads.js';
 import path from 'node:path';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
@@ -16,7 +18,9 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
     enabled: z.boolean(),
   });
 
+  const scope = z.enum(['local', 'multiplayer']).optional();
   const catalogSchema = z.object({
+    scope,
     activeIds: z.array(z.string()).optional(),
     refresh: z.boolean().optional(),
     repo: z.string().optional(),
@@ -31,10 +35,13 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
       const settings = store.getSettings();
       const state = getState();
       const activeIds = data.activeIds ?? readModsConfig(settings.configPath).activeMods;
+      const local = data.scope === 'local';
+      const sources = local ? settings.localModRepos ?? [] : settings.mpCompatRepos;
       const result = await fetchMpCompatCatalog({
-        repos: data.repos ?? (data.repo ? undefined : settings.mpCompatRepos),
-        repoInput: data.repo ?? settings.mpCompatRepo,
-        branch: data.branch ?? settings.mpCompatBranch,
+        scope: data.scope,
+        repos: data.repos ?? (data.repo ? undefined : sources),
+        repoInput: data.repo ?? (local ? undefined : settings.mpCompatRepo),
+        branch: data.branch ?? (local ? undefined : settings.mpCompatBranch),
         dataDir: store.dataDir,
         localModsPath: settings.localModsPath,
         catalogById: state.catalogById,
@@ -53,14 +60,17 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
     branch: z.string().optional(),
   });
 
+  const reviews = new Reviews();
   const installSchema = z.object({
+    scope,
+    reviewId: z.string().length(64).optional(),
     folders: z.array(z.string().min(1)).max(50).optional(),
     items: z.array(installItemSchema).max(50).optional(),
     repo: z.string().optional(),
     branch: z.string().optional(),
   });
 
-  router.post('/multiplayer/compat-fixes/install', async (req: Request, res: Response) => {
+  router.post(['/multiplayer/compat-fixes/preview', '/multiplayer/compat-fixes/install'], async (req: Request, res: Response) => {
     const data = parseBody(installSchema, req.body, res);
     if (!data) return;
     if (!((data.items && data.items.length > 0) || (data.folders && data.folders.length > 0))) {
@@ -69,14 +79,26 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
     }
     try {
       const settings = store.getSettings();
+      const preview = req.path.endsWith('/preview');
+      const manifest: InstallReview[] = [];
       const result = await installMpCompatFixes({
+        scope: data.scope,
+        review: preview ? row => { manifest.push(row); return 'preview'; } : reviews.consume(data.reviewId ?? ''),
         folders: data.folders,
         items: data.items,
-        repoInput: data.repo ?? settings.mpCompatRepo,
-        branch: data.branch ?? settings.mpCompatBranch,
+        repoInput: data.repo ?? (data.scope === 'local' ? undefined : settings.mpCompatRepo),
+        branch: data.branch ?? (data.scope === 'local' ? undefined : settings.mpCompatBranch),
         dataDir: store.dataDir,
         localModsPath: settings.localModsPath,
       });
+      if (preview) {
+        if (!result.ok || !manifest.length) {
+          res.status(400).json({ error: result.results[0]?.error || 'No files to review.' });
+          return;
+        }
+        res.json({ reviews: manifest, reviewId: reviews.issue(manifest) });
+        return;
+      }
       if (result.results.some((item) => item.ok)) {
         invalidateCache();
       }
@@ -92,7 +114,7 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
   });
 
   const hostSettingsPatchSchema = z.object({
-    patch: z.record(z.unknown()),
+    patch: z.record(z.string(), z.unknown()),
   });
 
   router.put('/multiplayer/host-settings', (req: Request, res: Response) => {

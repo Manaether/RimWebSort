@@ -1,3 +1,4 @@
+import { saveSession } from '../../services/session';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -108,7 +109,9 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
     setNotice(null);
     setRestartTimedOut(false);
     try {
-      const res = await api.applyAppUpdate();
+      if (!status?.latestSha) throw new Error('Check for updates again.');
+      const res = await api.applyAppUpdate(status.latestSha);
+      if (res.restartSession) saveSession(res.restartSession);
       if (unmountedRef.current) return;
 
       if (!res.updated) {

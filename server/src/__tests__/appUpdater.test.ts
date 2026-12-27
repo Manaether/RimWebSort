@@ -259,7 +259,8 @@ describe('createAppUpdater', () => {
       },
     });
 
-    const { response, startRestart } = await updater.applyUpdate();
+    await expect(updater.applyUpdate('0'.repeat(40))).rejects.toThrow('revision changed');
+    const { response, startRestart } = await updater.applyUpdate(latest);
     expect(startRestart).toBeUndefined();
     expect(response.ok).toBe(true);
     expect(response.updated).toBe(true);
@@ -401,7 +402,7 @@ describe('app-update HTTP routes', () => {
       expect(c.status).toBe(200);
       expect(((await c.json()) as AppUpdateStatus).behindCount).toBe(2);
 
-      const a = await fetch(`${baseUrl}/api/app-update/apply`, { method: 'POST' });
+      const a = await fetch(`${baseUrl}/api/app-update/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedSha: 'a'.repeat(40) }) });
       expect(a.status).toBe(200);
       expect(((await a.json()) as AppUpdateApplyResponse).restarting).toBe(true);
     });
@@ -433,11 +434,11 @@ describe('app-update HTTP routes', () => {
       const checkRes = await fetch(`${baseUrl}/api/app-update/check`, { method: 'POST' });
       expect(checkRes.status).toBe(502);
 
-      const blockedRes = await fetch(`${baseUrl}/api/app-update/apply`, { method: 'POST' });
+      const blockedRes = await fetch(`${baseUrl}/api/app-update/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedSha: 'a'.repeat(40) }) });
       expect(blockedRes.status).toBe(400);
 
       applyError = new AppUpdateConflictError('update already running');
-      const conflictRes = await fetch(`${baseUrl}/api/app-update/apply`, { method: 'POST' });
+      const conflictRes = await fetch(`${baseUrl}/api/app-update/apply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedSha: 'a'.repeat(40) }) });
       expect(conflictRes.status).toBe(409);
     });
   });

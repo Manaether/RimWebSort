@@ -150,7 +150,7 @@ goto :eof
 :install_npm_deps
 if exist "server\src\index.ts" (
   echo [STEP] Source checkout detected. Installing npm dependencies...
-  call npm.cmd install --no-audit --no-fund
+  call npm.cmd ci --ignore-scripts --no-audit --no-fund
   if errorlevel 1 (
     echo [FAIL] npm install failed.
     exit /b 1
@@ -163,7 +163,7 @@ if exist "server\src\index.ts" (
   )
 ) else (
   echo [STEP] Portable package detected. Installing production npm dependencies...
-  call npm.cmd install --omit=dev --no-audit --no-fund
+  call npm.cmd ci --ignore-scripts --omit=dev --no-audit --no-fund
   if errorlevel 1 (
     echo [FAIL] npm install --omit=dev failed.
     exit /b 1

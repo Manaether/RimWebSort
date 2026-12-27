@@ -1,7 +1,11 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { MAX_PACK_BYTES, PORTABLE_PACK_FORMAT } from '#shared';
 import { readPortablePack } from './portablePacks';
 
+beforeEach(() => {
+  vi.stubGlobal('location', new URL('http://127.0.0.1:4173/'));
+  vi.stubGlobal('sessionStorage', { getItem: () => 'fixture' });
+});
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it('sends file and pasted JSON through the same preview endpoint without applying changes', async () => {

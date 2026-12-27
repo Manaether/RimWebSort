@@ -1,4 +1,5 @@
 import { makeSteamWebUrl, makeSteamClientUrl } from '#shared';
+import { safeXml, confinedFile } from '../security/filesystem.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -12,6 +13,7 @@ import type {
 import { parseModsConfigXmlContent } from './modsConfigParser.js';
 
 const xmlParser = new XMLParser({
+  maxNestedTags: 96,
   ignoreAttributes: false,
   trimValues: true,
   parseTagValue: false,
@@ -186,7 +188,7 @@ export function loadRimSortDbs(params: {
   const nvwPath = path.join(dbsDir, 'NoVersionWarning', params.gameMajorMinor, 'ModIdsToFix.xml');
   if (fs.existsSync(nvwPath)) {
     try {
-      const parsed = xmlParser.parse(fs.readFileSync(nvwPath, 'utf8')) as {
+      const parsed = xmlParser.parse(safeXml(fs.readFileSync(confinedFile(path.dirname(nvwPath), nvwPath, 4 * 1024 ** 2), 'utf8'))) as {
         ModIdsToFix?: { li?: string[] };
       };
       const list = parsed.ModIdsToFix?.li || [];

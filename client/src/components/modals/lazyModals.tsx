@@ -18,6 +18,7 @@ export const BulkDeleteModal = defer(() => import('./BulkDeleteModal').then(m =>
 export const BulkOperationsModal = defer(() => import('./BulkOperationsModal').then(m => m.BulkOperationsModal));
 export const DashboardModal = defer(() => import('./DashboardModal').then(m => m.DashboardModal));
 export const ConflictAnalyzerModal = defer(() => import('./ConflictAnalyzerModal').then(m => m.ConflictAnalyzerModal));
+export const LocalModsCatalog = defer(() => import('../multiplayer/CompatFixesPanel').then(m => m.CompatFixesPanel));
 export const DependencyGraphModal = defer(() => import('./DependencyGraphModal').then(m => m.DependencyGraphModal));
 export const FrozenModsModal = defer(() => import('./FrozenModsModal').then(m => m.FrozenModsModal));
 export const IssuesDrawer = defer(() => import('./IssuesDrawer').then(m => m.IssuesDrawer));

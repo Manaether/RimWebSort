@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_WORKSHOP_IDS } from '#shared';
 import { subscribeWorkshopIds } from '../services/steam';
 
 const ids = Array.from({ length: MAX_WORKSHOP_IDS + 1 }, (_, i) => String(i + 1));
 const success = () => Response.json({ ok: true, results: [] });
 
+beforeEach(() => {
+  vi.stubGlobal('location', new URL('http://127.0.0.1:4173/'));
+  vi.stubGlobal('sessionStorage', { getItem: () => 'fixture' });
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Workshop subscriptions', () => {

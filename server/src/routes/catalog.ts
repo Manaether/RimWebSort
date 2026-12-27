@@ -1,3 +1,4 @@
+import { imageFile } from '../security/filesystem.js';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { parseBody } from './parseBody.js';
@@ -139,7 +140,10 @@ export function registerCatalogRoutes(router: Router, { store, getState, rebuild
       res.status(404).send('No preview');
       return;
     }
-    res.sendFile(path.resolve(previewPath));
+    try {
+      res.type(imageFile(mod.path, previewPath));
+      res.sendFile(path.resolve(previewPath));
+    } catch { res.status(415).end(); }
   });
 
   const activeIdsSchema = z.object({

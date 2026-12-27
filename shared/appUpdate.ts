@@ -40,6 +40,7 @@ export interface AppUpdateApplyResponse {
   previousSha: string | null;
   newSha: string | null;
   restarting: boolean;
+  restartSession?: string;
   commitsApplied: number;
   message: string;
 }

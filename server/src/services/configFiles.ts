@@ -1,3 +1,4 @@
+import { localPath, safeXml } from '../security/filesystem.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLValidator } from 'fast-xml-parser';
@@ -13,14 +14,14 @@ export function validateModSettings(files: Record<string, string>) {
       throw new Error('Invalid or duplicate mod settings filename.');
     }
     names.add(name.toLowerCase());
-    if (/<!DOCTYPE/i.test(content) || XMLValidator.validate(content) !== true) {
+    if (/<!DOCTYPE/i.test(content) || XMLValidator.validate(safeXml(content)) !== true) {
       throw new Error('Invalid XML in ' + name);
     }
   }
 }
 
 function configDir(configPath: string) {
-  const dir = path.dirname(configPath);
+  const dir = path.dirname(localPath(configPath));
   if (!path.isAbsolute(configPath) || path.basename(configPath).toLowerCase() !== 'modsconfig.xml'
     || path.resolve(dir) === path.parse(dir).root || !fs.lstatSync(dir).isDirectory()) {
     throw new Error('Choose a ModsConfig.xml file inside an existing configuration folder.');

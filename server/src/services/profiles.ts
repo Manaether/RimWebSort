@@ -24,7 +24,7 @@ export const contentsSchema = z.object({
   metadata: modMetaSchema,
   groups: draftSchema.shape.groups,
   tieBreaker: z.enum(SORT_OPTIONS),
-  modSettings: z.record(z.string()),
+  modSettings: z.record(z.string(), z.string()),
 });
 
 const idSchema = z.string().regex(/^profile-[0-9a-f-]{36}$/);

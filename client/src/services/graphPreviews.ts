@@ -1,3 +1,4 @@
+import { localFetch } from './session';
 import { api } from '../api';
 
 // The catalog serves original previews. Keep only a small, centre-cropped
@@ -5,8 +6,11 @@ import { api } from '../api';
 async function thumbnail(modKey: string): Promise<string> {
   const img = new Image();
   img.decoding = 'async';
-  img.src = api.previewUrl(modKey);
-  await img.decode();
+  const response = await localFetch(api.previewUrl(modKey));
+  if (!response.ok) throw new Error('No preview');
+  const url = URL.createObjectURL(await response.blob());
+  try { img.src = url; await img.decode(); }
+  finally { URL.revokeObjectURL(url); }
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 112;
   const ctx = canvas.getContext('2d');

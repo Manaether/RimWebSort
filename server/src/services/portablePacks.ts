@@ -18,7 +18,7 @@ const member = dependency.extend({
   name: z.string(), source: z.enum(MOD_SOURCES).optional(),
   supportedVersions: z.array(z.string()), dependencies: z.array(dependency),
 });
-const rule = userRulesSchema.shape.rules.valueSchema.omit({ comment: true }).extend({
+const rule = userRulesSchema.shape.rules.def.valueType.omit({ comment: true }).extend({
   loadAfter: z.array(packageId).optional(), loadBefore: z.array(packageId).optional(),
   incompatibleWith: z.array(packageId).optional(),
 }).strict();

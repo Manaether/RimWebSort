@@ -4,6 +4,12 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Manage GitHub repositories in **Local Mods** and **Multiplayer → Compat Fixes**. Each catalog has its own source priorities. Both support reviewed installs, updates and optional private access through GitHub CLI.
+
+- Open a protected local browser session through the default browser. On Windows, type `copy` in the launcher to copy a private link if the browser fails to open. Settings now includes repository controls, security activity and optional DLL comparisons.
+- Review compatibility fixes by GitHub commit and SHA-256 hash before installing. Removed mod folders and replaced fixes have separate recovery copies.
+- Restrict unsafe file paths, XML content and previews. Check the reviewed application revision again before updating. Include archive checksums with new releases.
+
 - Add an **Update** button in the top bar (and **Check for updates…** in Settings) to check `Manaether/RimWebSort` (`main`) on GitHub, preview incoming commits, stage and build the update cleanly, fast-forward the Git checkout, and automatically restart and reload RimWebSort when running in production mode.
 
 - Replace the Multiplayer modal with a streamlined top-level **Multiplayer** workspace tab alongside **Mod List**: a single-row header with Multiplayer and Harmony pill toggles and 4 sections (**Compat Fixes**, **Host Settings**, **Player Sync**, **Diagnostics**). Configure multiple prioritized GitHub compat fix repositories directly inside **Compat Fixes → Sources** (default `Manaether/ColonyTogether-MPCompat`), with parallel per-repo caching, failure isolation, alternate-source provenance, runtime-only downloads/backups, and compact scannable rows. Edit `ColonyTogetherPrivate/host-settings.json` with toggle switches, ColonyTogether enum dropdowns, search, and a contextual unsaved-changes bar. Move **Copy Workshop IDs** into **Player Sync** and scope audit reload/role/timestamps inside **Diagnostics** (`Modpack Audit`, `Runtime Problems`, `Static Scan`, `Mod Settings Drift`).

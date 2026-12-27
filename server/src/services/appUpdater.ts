@@ -1,3 +1,5 @@
+import { diagnostic } from '../security/redact.js';
+import { secret } from '../security/http.js';
 import { execFile as execFileCb, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +56,7 @@ export interface AppUpdaterConfig {
   port?: number;
   remoteValidator?: (remoteUrl: string) => boolean;
   buildStagedRevision?: (stageDir: string) => Promise<void>;
-  spawnFinisher?: (scriptPath: string, args: string[]) => void;
+  spawnFinisher?: (scriptPath: string, args: string[], restartSession: string) => void;
 }
 
 export interface AppUpdateApplyResult {
@@ -64,7 +66,7 @@ export interface AppUpdateApplyResult {
 
 export interface AppUpdater {
   checkStatus(fetchRemote: boolean): Promise<AppUpdateStatus>;
-  applyUpdate(): Promise<AppUpdateApplyResult>;
+  applyUpdate(expectedSha?: string): Promise<AppUpdateApplyResult>;
 }
 
 interface LastUpdateErrorFile {
@@ -110,11 +112,11 @@ function extractCommandError(err: unknown, fallback: string): string {
   if (err && typeof err === 'object') {
     const stderr = (err as { stderr?: unknown }).stderr;
     if (typeof stderr === 'string' && stderr.trim()) {
-      return stderr.trim().split(/\r?\n/)[0];
+      return diagnostic(stderr.trim().split(/\r?\n/)[0]);
     }
     const msg = (err as { message?: unknown }).message;
     if (typeof msg === 'string' && msg.trim()) {
-      return msg.trim();
+      return diagnostic(msg.trim());
     }
   }
   return fallback;
@@ -123,7 +125,7 @@ function extractCommandError(err: unknown, fallback: string): string {
 async function defaultBuildStagedRevision(stageDir: string): Promise<void> {
   const isWin = process.platform === 'win32';
   const commands = [
-    'npm ci --include=dev --no-audit --no-fund',
+    'npm ci --ignore-scripts --include=dev --no-audit --no-fund',
     'npm run build',
   ];
   for (const command of commands) {
@@ -186,7 +188,8 @@ function clearLastError(dataDir: string): void {
 function swapDirectories(
   rootDir: string,
   stageDir: string,
-  names: string[]
+  names: string[],
+  commit: () => void
 ): void {
   const moves: Array<{ from: string; to: string }> = [];
   const move = (from: string, to: string) => {
@@ -201,6 +204,7 @@ function swapDirectories(
       }
       move(path.join(stageDir, name), live);
     }
+    commit();
   } catch (err) {
     for (const { from, to } of moves.reverse()) {
       try {
@@ -289,6 +293,8 @@ function spawnServer(rootDir, port) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  const restartSession = process.env.RWS_RESTART;
+  delete process.env.RWS_RESTART;
   const rootDir = opts.root;
   const stageDir = opts.stage;
   const dataDir = opts.data;
@@ -307,6 +313,9 @@ async function main() {
   let succeeded = false;
   try {
     await waitForExit(pid, 12000);
+    const git = (...args) => execFileSync('git', args, { cwd: rootDir, encoding: 'utf8' }).trim();
+    if (git('branch', '--show-current') !== 'main' || git('rev-parse', 'HEAD') !== opts.previous ||
+        git('status', '--porcelain', '--untracked-files=normal')) throw new Error('Checkout changed before restart.');
     const names = swapModules ? ['node_modules', 'dist'] : ['dist'];
     for (const name of names) {
       const live = path.join(rootDir, name);
@@ -340,7 +349,7 @@ async function main() {
         rollbackFailed = true;
       }
     }
-    const baseMsg = err && err.stderr ? String(err.stderr).trim() : (err && err.message ? err.message : 'Update swap failed.');
+    const baseMsg = 'Update failed. Check the checkout and close other instances.';
     writeError(
       dataDir,
       rollbackFailed
@@ -365,6 +374,7 @@ async function main() {
     }
     if (!noRespawn) {
       try {
+        if (restartSession) process.env.RWS_RESTART = restartSession;
         spawnServer(rootDir, port);
       } catch {
         // Ignore respawn errors.
@@ -389,8 +399,9 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
   const port = config.port ?? Number(process.env.PORT || (isDev ? 4174 : 4173));
   const validateRemote = config.remoteValidator ?? isOfficialRemote;
   const buildStaged = config.buildStagedRevision ?? defaultBuildStagedRevision;
-  const spawnFinisher = config.spawnFinisher ?? ((scriptPath: string, args: string[]) => {
+  const spawnFinisher = config.spawnFinisher ?? ((scriptPath: string, args: string[], restartSession: string) => {
     const child = spawn(process.execPath, [scriptPath, ...args], {
+      env: { ...process.env, RWS_RESTART: restartSession },
       cwd: rootDir,
       detached: true,
       stdio: 'ignore',
@@ -565,7 +576,7 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
     };
   }
 
-  async function applyUpdate(): Promise<AppUpdateApplyResult> {
+  async function applyUpdate(expectedSha?: string): Promise<AppUpdateApplyResult> {
     if (updating) {
       throw new AppUpdateConflictError('An update is already in progress.');
     }
@@ -578,6 +589,8 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
 
     try {
       const status = await inspectStatus(true, true);
+      if (expectedSha && expectedSha !== status.latestSha)
+        throw new AppUpdateConflictError('Update revision changed. Review the new commits first.');
       if (status.state === 'up_to_date') {
         return {
           response: {
@@ -649,8 +662,9 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
 
       if (isDev) {
         const names = swapNodeModules ? ['node_modules', 'dist'] : ['dist'];
-        swapDirectories(rootDir, stageDir, names);
-        gitSync(rootDir, ['-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-overwrite-ignore', latestSha]);
+        swapDirectories(rootDir, stageDir, names, () => {
+          gitSync(rootDir, ['-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-overwrite-ignore', latestSha]);
+        });
         fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 3 });
         stageCreated = false;
         return {
@@ -666,16 +680,18 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
         };
       }
 
-      fs.writeFileSync(runnerPath, buildFinishUpdateScript(), 'utf8');
+      fs.writeFileSync(runnerPath, buildFinishUpdateScript(), { encoding: 'utf8', flag: 'wx' });
       const runnerArgs = [
         '--root', rootDir,
         '--stage', stageDir,
         '--data', dataDir,
         '--target', latestSha,
+        '--previous', previousSha,
         '--pid', String(process.pid),
         '--port', String(port),
         '--swap-modules', swapNodeModules ? '1' : '0',
       ];
+      const restartSession = secret();
       handoffToFinisher = true;
       return {
         response: {
@@ -684,14 +700,15 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
           previousSha,
           newSha: latestSha,
           restarting: true,
+          restartSession,
           commitsApplied: status.behindCount,
           message: `Built RimWebSort ${latestSha.slice(0, 8)}. Restarting server to apply update…`,
         },
-        startRestart: () => spawnFinisher(runnerPath, runnerArgs),
+        startRestart: () => spawnFinisher(runnerPath, runnerArgs, restartSession),
       };
     } catch (err) {
       if (!handoffToFinisher) {
-        if (stageCreated) {
+        if (stageCreated && !['previous-node_modules', 'previous-dist'].some(name => fs.existsSync(path.join(stageDir, name)))) {
           try {
             fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 3 });
           } catch {
@@ -699,7 +716,7 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
           }
         }
         try {
-          fs.rmSync(runnerPath, { force: true });
+          if (stageCreated) fs.rmSync(runnerPath, { force: true });
         } catch {
           // Ignore runner cleanup failure.
         }

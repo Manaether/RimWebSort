@@ -1,6 +1,7 @@
 import { registerTextureRoutes } from './textures.js';
 import { Router } from 'express';
 import type { DataStore } from '../config.js';
+import { registerSecurityRoutes } from './security.js';
 import { createRouteContext } from '../services/catalog.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerModListsRoutes } from './modLists.js';
@@ -18,6 +19,7 @@ import { registerAppUpdateRoutes, type AppUpdateRouteOptions } from './appUpdate
 export function createApiRouter(store: DataStore, appUpdateOptions?: AppUpdateRouteOptions): Router {
   const router = Router();
   const context = createRouteContext(store);
+  registerSecurityRoutes(router, context);
   registerCatalogRoutes(router, context);
   registerModListsRoutes(router, context);
   registerSettingsRoutes(router, context);

@@ -1,3 +1,4 @@
+import { LocalPreview } from '../LocalPreview';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Boxes, Layers, Package, ExternalLink, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { DependencyGraphResponse } from '#shared';
@@ -782,7 +783,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           }}
         >
           {selectedNode.hasPreview && selectedNode.modKey && (
-            <img
+            <LocalPreview
               src={api.previewUrl(selectedNode.modKey)}
               alt=""
               className="w-full border-b"

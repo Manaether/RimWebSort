@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { FolderOpen, Save } from 'lucide-react';
 import { api } from '../../api';
 import type { AppSettings } from '../../types';
+import { SecurityPanel } from './SecurityPanel';
 import { ModalShell } from './ModalShell';
 
 const launchLabels: Record<LaunchMode, string> = { steam: 'Steam Protocol', exe: 'RimWorldWin64.exe' };
@@ -58,6 +59,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheck
       }
     >
       <div className="space-y-3 text-xs">
+        <SecurityPanel />
         <Field
           label="RimWorld Install Path"
           value={form.rimWorldPath}

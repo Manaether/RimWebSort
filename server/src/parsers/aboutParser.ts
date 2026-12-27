@@ -1,3 +1,4 @@
+import { safeXml, confinedFile } from '../security/filesystem.js';
 import { OFFICIAL_DLC_NAMES, MOD_SOURCE_RANK } from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import type {
 } from '../types.js';
 
 const xmlParser = new XMLParser({
+  maxNestedTags: 96,
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   trimValues: true,
@@ -120,7 +122,7 @@ export function parseAboutXmlContent(
 ): Omit<ModRecord, 'hasPreview' | 'sizeBytes' | 'mtimeMs' | 'contentFootprint' | 'versionFolders'> | null {
   let parsed: Record<string, unknown>;
   try {
-    parsed = xmlParser.parse(sanitizeXml(xmlRaw)) as Record<string, unknown>;
+    parsed = xmlParser.parse(sanitizeXml(safeXml(xmlRaw))) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -392,7 +394,7 @@ export function scanModsDirectory(
 
     let xmlRaw: string;
     try {
-      xmlRaw = fs.readFileSync(aboutXmlPath, 'utf8');
+      xmlRaw = fs.readFileSync(confinedFile(folderPath, aboutXmlPath, 4 * 1024 * 1024), 'utf8');
     } catch {
       broken.push({
         folderName: entry.name,
@@ -424,7 +426,7 @@ export function scanModsDirectory(
       const pubFile = reader.aboutFile(folderPath, 'publishedfileid.txt');
       if (pubFile) {
         try {
-          const id = fs.readFileSync(pubFile, 'utf8').trim();
+          const id = fs.readFileSync(confinedFile(folderPath, pubFile, 1024), 'utf8').trim();
           if (/^\d+$/.test(id)) workshopId = id;
         } catch {
           reader.complete = false;

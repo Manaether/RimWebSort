@@ -1,3 +1,4 @@
+import { confinedFile } from '../security/filesystem.js';
 import { CORE_ID } from '#shared';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
@@ -94,7 +95,8 @@ export function registerGameFilesRoutes(router: Router, { store, getState }: Rou
       res.status(404).json({ error: 'Save file not found' });
       return;
     }
-    res.json(parseSaveFileMeta(full));
+    if (!/\.rws$/i.test(filename)) { res.status(400).end(); return; }
+    res.json(parseSaveFileMeta(confinedFile(settings.savesPath, full)));
   });
 
   router.get('/logs/player', (_req: Request, res: Response) => {

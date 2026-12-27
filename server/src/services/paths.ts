@@ -1,19 +1,15 @@
+import { inside, localPath } from '../security/filesystem.js';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 
 export function isWithinRoot(targetPath: string, rootDir: string): boolean {
-  if (!rootDir) return false;
-  const resolvedTarget = path.resolve(targetPath).toLowerCase();
-  const resolvedRoot = path.resolve(rootDir).toLowerCase();
-  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(resolvedRoot + path.sep);
+  return inside(rootDir, targetPath);
 }
 
 export function openPathWithShell(targetPath: string): void {
-  if (process.platform === 'win32') {
-    execFile('explorer.exe', [targetPath]);
-  } else if (process.platform === 'darwin') {
-    execFile('open', [targetPath]);
-  } else {
-    execFile('xdg-open', [targetPath]);
-  }
+  const steam = /^steam:\/\/(rungameid\/294100(?:\/\/[^\r\n]*)?|url\/CommunityFilePage\/\d+|openurl\/https:\/\/steamcommunity\.com\/sharedfiles\/filedetails\/\?id=\d+)$/.test(targetPath);
+  if (!steam) localPath(targetPath);
+  const tool = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe')
+    : process.platform === 'darwin' ? '/usr/bin/open' : '/usr/bin/xdg-open';
+  execFile(tool, [targetPath], { windowsHide: true }, () => {});
 }

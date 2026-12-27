@@ -1,3 +1,6 @@
+import { classify, sourceTrust, download } from '../security/downloads.js';
+import { directoryVersion, localPath, safeName, safeXml, sha256, writeRoot } from '../security/filesystem.js';
+import type { InstallReview } from '#shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -8,6 +11,7 @@ import {
   MULTIPLAYER_PACKAGE_ID,
   normalizeMpCompatRepos,
   parseGitHubRepoSlug,
+  type GithubModScope,
   type ModRecord,
   type MpCompatAlternateSource,
   type MpCompatCatalogResponse,
@@ -20,15 +24,23 @@ import {
   type MpCompatRepoStatus,
 } from '#shared';
 import { ensureDir, readJsonSafe, writeJsonAtomic } from '../config.js';
+import { privateGithubFetch } from './privateGithub.js';
 import { isWithinRoot } from './paths.js';
 
 export const MPCOMPAT_META_FILE = '.rimwebsort-mpcompat.json';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const BRANCH_RE = /^[A-Za-z0-9._/-]+$/;
 const FOLDER_RE = /^[A-Za-z0-9._-]+$/;
+const LOCAL_FOLDER_RE = /^[\p{L}\p{N}_.()[\] -]+$/u;
+
+function validModFolder(name: string, local: boolean): boolean {
+  return safeName(name) && name === name.trim() && !name.startsWith('.')
+    && (local ? LOCAL_FOLDER_RE : FOLDER_RE).test(name);
+}
 const LFS_CORE_ID = 'lazyfridaystudio.uirethemed.core';
 
 const xmlParser = new XMLParser({
+  maxNestedTags: 96,
   ignoreAttributes: true,
   trimValues: true,
   parseTagValue: false,
@@ -49,6 +61,7 @@ interface GitHubTreeResponse {
 }
 
 interface CachedRepoEntry {
+  repoRoot?: boolean;
   folderName: string;
   treeSha: string;
   runtimeFiles: string[];
@@ -93,7 +106,7 @@ export function isRuntimeModFile(relPath: string): boolean {
     return false;
   }
   const segments = relPath.split('/');
-  if (segments.some((s) => !s || s === '.' || s === '..')) {
+  if (segments.some((s) => !safeName(s) || s.startsWith('.'))) {
     return false;
   }
   const lowerSegments = segments.map((s) => s.toLowerCase());
@@ -101,9 +114,8 @@ export function isRuntimeModFile(relPath: string): boolean {
     return false;
   }
   const fileName = lowerSegments[lowerSegments.length - 1];
-  if (fileName.endsWith('.csproj') || fileName.endsWith('.sln') || fileName.endsWith('.cs')) {
-    return false;
-  }
+  if (!/\.(?:xml|json|txt|png|jpe?g|dds|wav|ogg|mp3|dll)$/i.test(fileName)) return false;
+  if (fileName.endsWith('.dll') && lowerSegments.at(-2) !== 'assemblies') return false;
   const top = lowerSegments[0];
   if (segments.length === 1) {
     return top === 'loadfolders.xml' || top === 'compat.json';
@@ -148,7 +160,7 @@ interface ParsedAboutMeta {
 
 function parseAboutXml(xml: string, fallbackFolder: string): ParsedAboutMeta {
   try {
-    const parsed = xmlParser.parse(xml) as { ModMetaData?: Record<string, unknown> };
+    const parsed = xmlParser.parse(safeXml(xml)) as { ModMetaData?: Record<string, unknown> };
     const meta = parsed?.ModMetaData ?? {};
     const packageId = typeof meta.packageId === 'string' && meta.packageId.trim()
       ? meta.packageId.trim()
@@ -201,7 +213,7 @@ function deriveTargetPackageIds(loadAfter: string[]): string[] {
 }
 
 function readInstalledMeta(localModsPath: string, folderName: string): InstalledMetaFile | null {
-  if (!localModsPath || !FOLDER_RE.test(folderName)) return null;
+  if (!localModsPath || !validModFolder(folderName, true)) return null;
   const metaPath = path.join(localModsPath, folderName, MPCOMPAT_META_FILE);
   if (!isWithinRoot(metaPath, localModsPath)) return null;
   const data = readJsonSafe<Partial<InstalledMetaFile> | null>(metaPath, null);
@@ -244,12 +256,13 @@ function enrichEntries(
   source: { id: string; repo: string; branch: string; label?: string },
   localModsPath: string,
   catalogById: Record<string, ModRecord>,
-  activeIds: string[]
+  activeIds: string[],
+  scope?: GithubModScope
 ): MpCompatFixEntry[] {
   const activeSet = new Set(activeIds.map((id) => id.toLowerCase()));
   return entries.map((entry) => {
-    const targetPackageIds = deriveTargetPackageIds(entry.loadAfter);
-    const targetMod = matchTargetMod(entry, targetPackageIds, catalogById);
+    const targetPackageIds = scope === 'local' ? [] : deriveTargetPackageIds(entry.loadAfter);
+    const targetMod = scope === 'local' ? undefined : matchTargetMod(entry, targetPackageIds, catalogById);
     const installedMod = catalogById[entry.packageIdLower];
     const localFolder = localModsPath ? path.join(localModsPath, entry.folderName) : '';
     const folderExists = Boolean(
@@ -268,6 +281,7 @@ function enrichEntries(
 
     return {
       folderName: entry.folderName,
+      repoRoot: entry.repoRoot,
       packageId: entry.packageId,
       packageIdLower: entry.packageIdLower,
       name: entry.name,
@@ -308,23 +322,15 @@ async function fetchRepoTree(
   repo: string,
   branch: string,
   fetchFn: typeof fetch
-): Promise<{ commitSha: string | null; items: GitHubTreeItem[]; truncated: boolean }> {
-  const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
-  const res = await fetchFn(url, {
-    headers: {
-      'User-Agent': 'RimWebSort',
-      Accept: 'application/vnd.github+json',
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`GitHub tree request failed (HTTP ${res.status})`);
-  }
-  const data = (await res.json()) as GitHubTreeResponse;
-  return {
-    commitSha: typeof data.sha === 'string' ? data.sha : null,
-    items: Array.isArray(data.tree) ? data.tree : [],
-    truncated: Boolean(data.truncated),
-  };
+): Promise<{ commitSha: string; items: GitHubTreeItem[] }> {
+  const api = 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo);
+  const commit = await download(api + '/commits/' + encodeURIComponent(branch), fetchFn, 4 * 1024 ** 2);
+  const commitSha = JSON.parse(commit.toString('utf8')).sha;
+  if (typeof commitSha !== 'string' || !/^[a-f0-9]{40}$/.test(commitSha)) throw new Error('Invalid commit ID.');
+  const tree = await download(api + '/git/trees/' + commitSha + '?recursive=1', fetchFn, 8 * 1024 ** 2);
+  const data = JSON.parse(tree.toString('utf8')) as GitHubTreeResponse;
+  if (data.truncated || !Array.isArray(data.tree)) throw new Error('Incomplete GitHub file tree.');
+  return { commitSha, items: data.tree };
 }
 
 async function fetchRawText(
@@ -335,11 +341,7 @@ async function fetchRawText(
   fetchFn: typeof fetch
 ): Promise<string> {
   const url = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${encodeGitHubPath(relPath)}`;
-  const res = await fetchFn(url, { headers: { 'User-Agent': 'RimWebSort' } });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch ${relPath} (HTTP ${res.status})`);
-  }
-  return await res.text();
+  return (await download(url, fetchFn, 4 * 1024 ** 2)).toString('utf8');
 }
 
 async function fetchRawBytes(
@@ -350,14 +352,11 @@ async function fetchRawBytes(
   fetchFn: typeof fetch
 ): Promise<Buffer> {
   const url = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${encodeGitHubPath(relPath)}`;
-  const res = await fetchFn(url, { headers: { 'User-Agent': 'RimWebSort' } });
-  if (!res.ok) {
-    throw new Error(`Failed to download ${relPath} (HTTP ${res.status})`);
-  }
-  return Buffer.from(await res.arrayBuffer());
+  return download(url, fetchFn, 32 * 1024 ** 2);
 }
 
 interface DiscoveredFolder {
+  repoRoot?: boolean;
   folderName: string;
   treeSha: string;
   hasCompatJson: boolean;
@@ -365,7 +364,19 @@ interface DiscoveredFolder {
   runtimeFiles: string[];
 }
 
-function discoverModFolders(items: GitHubTreeItem[]): DiscoveredFolder[] {
+function discoverModFolders(items: GitHubTreeItem[], root?: { name: string; sha: string }): DiscoveredFolder[] {
+  // A root mod owns the repository. Never treat its version folders as standalone mods.
+  const blobs = items.filter(item => item?.type === 'blob' && typeof item.path === 'string'
+    && ['100644', '100755'].includes(item.mode));
+  if (root && blobs.some(item => item.path.toLowerCase() === 'about/about.xml')) {
+    if (!validModFolder(root.name, true)) return [];
+    const runtimeFiles = blobs.map(item => item.path).filter(isRuntimeModFile).sort();
+    return [{
+      folderName: root.name, repoRoot: true, treeSha: root.sha, runtimeFiles,
+      hasCompatJson: runtimeFiles.some(name => name.toLowerCase() === 'compat.json'),
+      hasAboutXml: true,
+    }];
+  }
   const treeShaByFolder = new Map<string, string>();
   const filesByFolder = new Map<string, string[]>();
 
@@ -375,7 +386,7 @@ function discoverModFolders(items: GitHubTreeItem[]): DiscoveredFolder[] {
       treeShaByFolder.set(item.path, item.sha);
       continue;
     }
-    if (item.type !== 'blob') continue;
+    if (item.type !== 'blob' || !['100644', '100755'].includes(item.mode)) continue;
     const slash = item.path.indexOf('/');
     if (slash <= 0) continue;
     const folder = item.path.slice(0, slash);
@@ -387,12 +398,12 @@ function discoverModFolders(items: GitHubTreeItem[]): DiscoveredFolder[] {
 
   const discovered: DiscoveredFolder[] = [];
   for (const [folderName, files] of filesByFolder.entries()) {
-    if (!FOLDER_RE.test(folderName)) continue;
+    if (!validModFolder(folderName, !!root)) continue;
     const lowerFiles = new Set(files.map((f) => f.toLowerCase()));
     const hasAboutXml = lowerFiles.has('about/about.xml');
     const hasCompatJson = lowerFiles.has('compat.json');
     if (!hasAboutXml) continue;
-    if (!hasCompatJson && !/^mpcompat_/i.test(folderName)) continue;
+    if (!root && !hasCompatJson && !/^mpcompat_/i.test(folderName)) continue;
 
     const runtimeFiles = files.filter(isRuntimeModFile).sort();
     discovered.push({
@@ -407,12 +418,12 @@ function discoverModFolders(items: GitHubTreeItem[]): DiscoveredFolder[] {
   return discovered.sort((a, b) => a.folderName.localeCompare(b.folderName));
 }
 
-function getCachePath(dataDir: string): string {
-  return path.join(dataDir, 'mpcompat-cache.json');
+function getCachePath(dataDir: string, scope?: GithubModScope): string {
+  return path.join(dataDir, scope === 'local' ? 'local-mod-commits.json' : 'mpcompat-commits.json');
 }
 
-function readCacheStore(dataDir: string): MpCompatCacheStoreV2 {
-  const raw = readJsonSafe<unknown>(getCachePath(dataDir), null);
+function readCacheStore(dataDir: string, scope?: GithubModScope): MpCompatCacheStoreV2 {
+  const raw = readJsonSafe<unknown>(getCachePath(dataDir, scope), null);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { version: 2, repos: {} };
   }
@@ -454,13 +465,14 @@ function readCacheStore(dataDir: string): MpCompatCacheStoreV2 {
   return { version: 2, repos: {} };
 }
 
-function writeRepoCache(dataDir: string, entry: MpCompatCacheFile): void {
-  const store = readCacheStore(dataDir);
+function writeRepoCache(dataDir: string, entry: MpCompatCacheFile, scope?: GithubModScope): void {
+  const store = readCacheStore(dataDir, scope);
   store.repos[repoCacheKey(entry.repo, entry.branch)] = entry;
-  writeJsonAtomic(getCachePath(dataDir), store);
+  writeJsonAtomic(getCachePath(dataDir, scope), store);
 }
 
 export interface FetchCatalogOptions {
+  scope?: GithubModScope;
   repos?: MpCompatRepoSource[];
   repoInput?: string;
   branch?: string;
@@ -483,7 +495,6 @@ async function fetchSingleRepo(
   cached: MpCompatCacheFile | undefined,
   opts: FetchCatalogOptions
 ): Promise<SingleRepoFetchResult> {
-  const fetchFn = opts.fetchFn ?? fetch;
   let owner: string;
   let repo: string;
   let slug: string;
@@ -524,7 +535,7 @@ async function fetchSingleRepo(
         normalizedSource,
         opts.localModsPath,
         opts.catalogById,
-        opts.activeIds
+        opts.activeIds, opts.scope
       );
       return {
         status: {
@@ -545,9 +556,10 @@ async function fetchSingleRepo(
   }
 
   try {
-    const { commitSha, items, truncated } = await fetchRepoTree(owner, repo, branch, fetchFn);
-    const ref = commitSha || branch;
-    const discovered = discoverModFolders(items);
+    const fetchFn = privateGithubFetch(opts.dataDir, slug, branch, opts.fetchFn ?? fetch);
+    const { commitSha, items } = await fetchRepoTree(owner, repo, branch, fetchFn);
+    const ref = commitSha;
+    const discovered = discoverModFolders(items, opts.scope === 'local' ? { name: repo, sha: commitSha } : undefined);
     const prevByFolder = new Map<string, CachedRepoEntry>();
     if (cached) {
       for (const entry of cached.entries) {
@@ -556,9 +568,7 @@ async function fetchSingleRepo(
     }
 
     const warnings: string[] = [];
-    if (truncated) {
-      warnings.push(`${slug}: GitHub returned a truncated file tree; some compatibility fixes may be missing.`);
-    }
+    if (discovered.length > 500) throw new Error('Too many mod folders.');
 
     const entries: CachedRepoEntry[] = [];
     for (const folder of discovered) {
@@ -568,13 +578,15 @@ async function fetchSingleRepo(
         continue;
       }
 
-      const aboutXml = await fetchRawText(owner, repo, ref, `${folder.folderName}/About/About.xml`, fetchFn);
+      const prefix = folder.repoRoot ? '' : folder.folderName + '/';
+      const aboutFile = folder.runtimeFiles.find(name => name.toLowerCase() === 'about/about.xml')!;
+      const aboutXml = await fetchRawText(owner, repo, ref, prefix + aboutFile, fetchFn);
       const about = parseAboutXml(aboutXml, folder.folderName);
 
       let compat: Record<string, unknown> = {};
       if (folder.hasCompatJson) {
         try {
-          const compatText = await fetchRawText(owner, repo, ref, `${folder.folderName}/compat.json`, fetchFn);
+          const compatText = await fetchRawText(owner, repo, ref, prefix + folder.runtimeFiles.find(name => name.toLowerCase() === 'compat.json')!, fetchFn);
           const parsedCompat: unknown = JSON.parse(compatText);
           if (parsedCompat && typeof parsedCompat === 'object' && !Array.isArray(parsedCompat)) {
             compat = parsedCompat as Record<string, unknown>;
@@ -590,6 +602,7 @@ async function fetchSingleRepo(
 
       entries.push({
         folderName: folder.folderName,
+        repoRoot: folder.repoRoot,
         treeSha: folder.treeSha,
         runtimeFiles: folder.runtimeFiles,
         packageId,
@@ -621,7 +634,7 @@ async function fetchSingleRepo(
       normalizedSource,
       opts.localModsPath,
       opts.catalogById,
-      opts.activeIds
+      opts.activeIds, opts.scope
     );
     return {
       status: {
@@ -640,14 +653,14 @@ async function fetchSingleRepo(
       cacheEntry,
     };
   } catch (err) {
-    const message = (err as Error).message || 'Failed to fetch MPCompat catalog from GitHub.';
+    const message = (err as Error).message || 'Failed to fetch the GitHub catalog.';
     if (cached) {
       const fixes = enrichEntries(
         cached.entries,
         normalizedSource,
         opts.localModsPath,
         opts.catalogById,
-        opts.activeIds
+        opts.activeIds, opts.scope
       );
       return {
         status: {
@@ -689,13 +702,15 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
   let repoSources: MpCompatRepoSource[];
   if (opts.repos !== undefined) {
     repoSources = normalizeMpCompatRepos(opts.repos);
+  } else if (opts.scope === 'local' && !opts.repoInput) {
+    repoSources = [];
   } else {
     const { slug, branch } = resolveRepoAndBranch(opts.repoInput, opts.branch);
     repoSources = normalizeMpCompatRepos(undefined, slug, branch);
   }
 
-  const cacheStore = readCacheStore(opts.dataDir);
-  const enabledSources = repoSources.filter((r) => r.enabled);
+  const cacheStore = readCacheStore(opts.dataDir, opts.scope);
+  const enabledSources = repoSources.filter((r) => r.enabled && sourceTrust(opts.dataDir, r.repo, r.branch) !== 'blocked');
   const enabledResults = await Promise.all(
     enabledSources.map((source) =>
       fetchSingleRepo(source, cacheStore.repos[repoCacheKey(source.repo, source.branch)], opts)
@@ -710,7 +725,7 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
     }
   }
   if (cacheDirty) {
-    writeJsonAtomic(getCachePath(opts.dataDir), cacheStore);
+    writeJsonAtomic(getCachePath(opts.dataDir, opts.scope), cacheStore);
   }
 
   const resultById = new Map<string, SingleRepoFetchResult>();
@@ -719,13 +734,15 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
   const repoStatuses: MpCompatRepoStatus[] = repoSources.map((src) => {
     const res = resultById.get(src.id);
     if (res) return res.status;
-    const cached = cacheStore.repos[repoCacheKey(src.repo, src.branch)];
+    const blocked = sourceTrust(opts.dataDir, src.repo, src.branch) === 'blocked';
+    const cached = blocked ? undefined : cacheStore.repos[repoCacheKey(src.repo, src.branch)];
     return {
       id: src.id,
       ...(src.label ? { label: src.label } : {}),
       repo: src.repo,
       branch: src.branch,
       enabled: false,
+      ...(blocked ? { error: 'Repository blocked in Security.' } : {}),
       commitSha: cached?.commitSha ?? null,
       fetchedAt: cached?.fetchedAt ?? '',
       fromCache: Boolean(cached),
@@ -769,7 +786,7 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
     enabledResults.every((r) => Boolean(r.status.error) && r.fixes.length === 0);
 
   return {
-    repo: primaryStatus?.repo ?? DEFAULT_MPCOMPAT_REPO,
+    repo: primaryStatus?.repo ?? (opts.scope === 'local' ? '' : DEFAULT_MPCOMPAT_REPO),
     branch: primaryStatus?.branch ?? DEFAULT_MPCOMPAT_BRANCH,
     commitSha: primaryStatus?.commitSha ?? null,
     fetchedAt: primaryStatus?.fetchedAt || new Date().toISOString(),
@@ -783,6 +800,8 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
 }
 
 export interface InstallFixesOptions {
+  scope?: GithubModScope;
+  review: (review: InstallReview) => 'preview' | 'apply';
   folders?: string[];
   items?: MpCompatInstallTarget[];
   repoInput?: string;
@@ -798,8 +817,10 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
   if (!opts.localModsPath || !opts.localModsPath.trim()) {
     throw new Error('Local Mods Folder is not configured in Settings.');
   }
-  const modsRoot = path.resolve(opts.localModsPath);
-  ensureDir(modsRoot);
+  const modsRoot = writeRoot(opts.localModsPath);
+  if (isWithinRoot(opts.dataDir, modsRoot)) throw new Error('Choose a separate Local Mods Folder.');
+  let remaining = 128 * 1024 ** 2;
+  let fileBudget = 1000;
 
   const rawTargets: MpCompatInstallTarget[] =
     opts.items && opts.items.length > 0
@@ -810,7 +831,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
           branch: opts.branch,
         }));
 
-  const defaultRepo = opts.repoInput || DEFAULT_MPCOMPAT_REPO;
+  const defaultRepo = opts.repoInput || (opts.scope === 'local' ? '' : DEFAULT_MPCOMPAT_REPO);
   const defaultBranch = opts.branch || DEFAULT_MPCOMPAT_BRANCH;
 
   const uniqueTargets: Array<{ folderName: string; owner: string; repo: string; slug: string; branch: string }> = [];
@@ -820,12 +841,13 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
   for (const raw of rawTargets) {
     const folderName = (raw.folderName ?? '').trim();
     if (!folderName) continue;
-    if (!FOLDER_RE.test(folderName) || folderName === '.' || folderName === '..') {
+    if (!validModFolder(folderName, opts.scope === 'local')) {
       results.push({ folderName, ok: false, action: 'failed', error: 'Invalid folder name.' });
       continue;
     }
     let resolved: ReturnType<typeof resolveRepoAndBranch>;
     try {
+      if (!raw.repo && !defaultRepo) throw new Error('Select a GitHub repository.');
       resolved = resolveRepoAndBranch(raw.repo || defaultRepo, raw.branch || defaultBranch);
     } catch (err) {
       results.push({ folderName, ok: false, action: 'failed', error: (err as Error).message });
@@ -838,14 +860,11 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
   }
 
   if (uniqueTargets.length === 0 && results.length === 0) {
-    throw new Error('No compatibility fix folders were requested.');
+    throw new Error('No mod folders were requested.');
   }
 
-  const cacheStore = readCacheStore(opts.dataDir);
-  const stagingRoot = path.join(opts.dataDir, 'mpcompat-staging');
-  const backupsRoot = path.join(opts.dataDir, 'mpcompat-backups');
-  ensureDir(stagingRoot);
-  ensureDir(backupsRoot);
+  const cacheStore = readCacheStore(opts.dataDir, opts.scope);
+  const backupsRoot = localPath(path.join(opts.dataDir, 'mpcompat-backups'));
 
   const ensureRepoCache = async (slug: string, branch: string): Promise<MpCompatCacheFile> => {
     const key = repoCacheKey(slug, branch);
@@ -860,6 +879,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
         localModsPath: opts.localModsPath,
         catalogById: {},
         activeIds: [],
+        scope: opts.scope,
         forceRefresh: true,
         fetchFn,
       }
@@ -868,7 +888,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       throw new Error(refreshed.status.error || `Failed to load catalog for ${slug}@${branch}.`);
     }
     cacheStore.repos[key] = refreshed.cacheEntry;
-    writeRepoCache(opts.dataDir, refreshed.cacheEntry);
+    writeRepoCache(opts.dataDir, refreshed.cacheEntry, opts.scope);
     return refreshed.cacheEntry;
   };
 
@@ -876,6 +896,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
     const { folderName, owner, repo, slug, branch } = target;
     let cache: MpCompatCacheFile;
     try {
+      if (sourceTrust(opts.dataDir, slug, branch) === 'blocked') throw new Error('Repository blocked in Security.');
       cache = await ensureRepoCache(slug, branch);
     } catch (err) {
       results.push({
@@ -897,7 +918,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
         branch,
         ok: false,
         action: 'failed',
-        error: `Fix folder not found in ${slug}@${branch} catalog.`,
+        error: `Mod folder not found in ${slug}@${branch} catalog.`,
       });
       continue;
     }
@@ -910,7 +931,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
         branch,
         ok: false,
         action: 'failed',
-        error: 'No installable runtime files found for this fix.',
+        error: 'No installable runtime files found for this mod.',
       });
       continue;
     }
@@ -928,7 +949,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       continue;
     }
 
-    const existingStat = fs.lstatSync(targetDir, { throwIfNoEntry: false });
+    const existingStat = fs.lstatSync(localPath(targetDir), { throwIfNoEntry: false });
     if (existingStat && (!existingStat.isDirectory() || existingStat.isSymbolicLink())) {
       results.push({
         folderName,
@@ -941,23 +962,42 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       continue;
     }
 
-    const ref = cache.commitSha || branch;
-    const stageDir = path.join(stagingRoot, `${folderName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-    let backupDir: string | null = null;
+    const ref = cache.commitSha;
+    let work: string | undefined;
     let backupName: string | undefined;
-    let movedOld = false;
-
     try {
-      ensureDir(stageDir);
-
-      for (const relPath of runtimeFiles) {
-        const dest = path.resolve(stageDir, relPath);
-        if (!isWithinRoot(dest, stageDir)) {
-          throw new Error(`Refusing unsafe relative file path: ${relPath}`);
-        }
-        const bytes = await fetchRawBytes(owner, repo, ref, `${folderName}/${relPath}`, fetchFn);
+      if (!ref || !/^[a-f0-9]{40}$/.test(ref)) throw new Error('Refresh the repository first.');
+      const version = directoryVersion(targetDir);
+      const files: InstallReview['files'] = [];
+      const contents = new Map<string, Buffer>();
+      const names = new Set<string>();
+      const reader = privateGithubFetch(opts.dataDir, slug, branch, fetchFn);
+      for (const name of runtimeFiles) {
+        if (--fileBudget < 0 || names.has(name.toLowerCase())) throw new Error('Too many files or duplicate filename.');
+        names.add(name.toLowerCase());
+        const bytes = await fetchRawBytes(owner, repo, ref, entry.repoRoot ? name : folderName + '/' + name, reader);
+        if ((remaining -= bytes.length) < 0) throw new Error('Installation exceeds 128 MiB.');
+        if (/\.xml$/i.test(name)) safeXml(bytes.toString('utf8'));
+        files.push({ name, sha256: sha256(bytes), size: bytes.length, kind: classify(name, bytes) });
+        contents.set(name, bytes);
+      }
+      const trust = sourceTrust(opts.dataDir, slug, branch);
+      if (trust === 'blocked') throw new Error('Repository blocked in Security.');
+      const review = { folderName, repo: slug, branch, commit: ref, trust, files,
+        replacing: !!existingStat, destination: sha256(JSON.stringify([targetDir, version])) };
+      const decision = opts.review(review);
+      if (decision === 'preview') continue;
+      if (decision !== 'apply') throw new Error('Review required.');
+      if (directoryVersion(targetDir) !== version) throw new Error('Destination changed. Review again.');
+      ensureDir(modsRoot);
+      work = fs.mkdtempSync(path.join(modsRoot, '.rimwebsort-'));
+      const stageDir = path.join(work, 'new');
+      const old = path.join(work, 'previous');
+      for (const file of files) {
+        const dest = path.join(stageDir, file.name);
         ensureDir(path.dirname(dest));
-        fs.writeFileSync(dest, bytes);
+        fs.writeFileSync(dest, contents.get(file.name)!, { flag: 'wx' });
+        if (sha256(fs.readFileSync(dest)) !== file.sha256) throw new Error('Staged content changed.');
       }
 
       const meta: InstalledMetaFile = {
@@ -979,13 +1019,20 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       if (existingStat) {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         backupName = `${folderName}-${stamp}`;
-        backupDir = path.join(backupsRoot, backupName);
-        fs.cpSync(targetDir, backupDir, { recursive: true });
-        fs.rmSync(targetDir, { recursive: true, force: true });
-        movedOld = true;
+        ensureDir(localPath(backupsRoot));
+        fs.cpSync(targetDir, path.join(backupsRoot, backupName), { recursive: true, force: false, errorOnExist: true });
+        if (directoryVersion(targetDir) !== version) throw new Error('Destination changed during backup.');
+        fs.renameSync(targetDir, old);
       }
-
-      fs.cpSync(stageDir, targetDir, { recursive: true });
+      try {
+        fs.renameSync(stageDir, targetDir);
+      } catch (error) {
+        if (existingStat) {
+          try { fs.renameSync(old, targetDir); }
+          catch { work = undefined; throw new Error('Restore failed. Previous files retained in staging and backup.'); }
+        }
+        throw error;
+      }
 
       results.push({
         folderName,
@@ -997,13 +1044,6 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
         backupName,
       });
     } catch (err) {
-      if (movedOld && backupDir && fs.existsSync(backupDir) && !fs.existsSync(targetDir)) {
-        try {
-          fs.cpSync(backupDir, targetDir, { recursive: true });
-        } catch {
-          // Leave backup intact in backupsRoot for manual recovery.
-        }
-      }
       results.push({
         folderName,
         repo: slug,
@@ -1015,7 +1055,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       });
     } finally {
       try {
-        fs.rmSync(stageDir, { recursive: true, force: true });
+        if (work) fs.rmSync(work, { recursive: true, force: true });
       } catch {
         // Ignore cleanup failures in staging.
       }

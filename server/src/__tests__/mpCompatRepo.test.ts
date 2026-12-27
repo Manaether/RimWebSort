@@ -63,6 +63,7 @@ function makeModRecord(partial: Partial<ModRecord> & { packageId: string; name: 
 function makeMockFetch(files: Record<string, string | Uint8Array>, treeSha = 'commit-1', folderShas: Record<string, string> = {}) {
   return vi.fn(async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/commits/')) return Response.json({ sha: 'a'.repeat(40) });
     if (url.includes('/git/trees/')) {
       const folders = new Set(Object.keys(files).map((f) => f.split('/')[0]));
       const tree = [
@@ -199,7 +200,7 @@ describe('fetchMpCompatCatalog', () => {
     });
 
     expect(first.fromCache).toBe(false);
-    expect(first.commitSha).toBe('abc1234');
+    expect(first.commitSha).toBe('a'.repeat(40));
     expect(first.fixes).toHaveLength(1);
     const fix = first.fixes[0];
     expect(fix.installStatus).toBe('not_installed');
@@ -216,7 +217,7 @@ describe('fetchMpCompatCatalog', () => {
       fetchFn: mockFetch,
     });
     expect(cached.fromCache).toBe(true);
-    expect(mockFetch).toHaveBeenCalledTimes(3); // tree + About.xml + compat.json
+    expect(mockFetch).toHaveBeenCalledTimes(4); // commit + tree + About.xml + compat.json
 
     // When GitHub fails on forced refresh, fall back to cache with warning.
     const failingFetch = vi.fn(async () => new Response('rate limit', { status: 403 })) as unknown as typeof fetch;
@@ -247,6 +248,7 @@ describe('installMpCompatFixes', () => {
     const mockFetchV1 = makeMockFetch(files, 'c1', { MPCompat_LfsQuests: 'tree-v1' });
 
     const installRes = await installMpCompatFixes({
+      review: () => 'apply',
       folders: ['MPCompat_LfsQuests'],
       dataDir,
       localModsPath,
@@ -281,6 +283,7 @@ describe('installMpCompatFixes', () => {
 
     // Update overwrites and writes backup.
     const updateRes = await installMpCompatFixes({
+      review: () => 'apply',
       folders: ['MPCompat_LfsQuests'],
       dataDir,
       localModsPath,
@@ -296,6 +299,7 @@ describe('installMpCompatFixes', () => {
 
     // Invalid folder traversal name is rejected cleanly.
     const badRes = await installMpCompatFixes({
+      review: () => 'apply',
       folders: ['../evil'],
       dataDir,
       localModsPath,
@@ -307,6 +311,7 @@ describe('installMpCompatFixes', () => {
     // Download failure leaves the existing installed DLL intact.
     const brokenFetch = vi.fn(async () => new Response('boom', { status: 500 })) as unknown as typeof fetch;
     const failedUpdate = await installMpCompatFixes({
+      review: () => 'apply',
       folders: ['MPCompat_LfsQuests'],
       dataDir,
       localModsPath,
@@ -363,6 +368,7 @@ describe('multi-repo fetch and install', () => {
       if (url.includes('/repos/Broken/Repo/')) {
         return new Response('not found', { status: 404 });
       }
+      if (url.includes('/commits/')) return Response.json({ sha: 'a'.repeat(40) });
       if (url.includes('/repos/Primary/Repo/git/trees/')) {
         return new Response(JSON.stringify({
           sha: 'c-primary',
@@ -431,6 +437,7 @@ describe('multi-repo fetch and install', () => {
     expect(extra.sourceRepo).toBe('Community/Repo');
 
     const installRes = await installMpCompatFixes({
+      review: () => 'apply',
       items: [{ folderName: 'MPCompat_Extra', repo: 'Community/Repo', branch: 'main' }],
       dataDir,
       localModsPath,
@@ -447,6 +454,61 @@ describe('multi-repo fetch and install', () => {
     expect(
       fs.readFileSync(path.join(localModsPath, 'MPCompat_Extra', 'Assemblies', 'Extra.dll'))
     ).toEqual(Buffer.from([9, 8, 7]));
+  });
+});
+
+describe('local GitHub mods', () => {
+  const source = { id: 'example/mods@main', repo: 'Example/Mods', branch: 'main', enabled: true };
+  const about = '<ModMetaData><name>Example</name><packageId>sample.example</packageId>' +
+    '<loadAfter><li>sample.other</li></loadAfter></ModMetaData>';
+
+  function localOptions(files: Record<string, string>) {
+    const root = makeTempDir('rws-local-source-');
+    return {
+      scope: 'local' as const, dataDir: path.join(root, 'data'), localModsPath: path.join(root, 'Mods'),
+      catalogById: {}, activeIds: ['sample.example'], fetchFn: makeMockFetch(files),
+    };
+  }
+
+  it('keeps new and cleared local settings empty and never contacts the default MP repository', async () => {
+    const opts = localOptions({});
+    const store = new DataStore(opts.dataDir);
+    const settings = store.getSettings();
+    expect(settings.localModRepos).toEqual([]);
+    store.saveSettings({ ...settings, localModRepos: [source, source] });
+    expect(store.getSettings().localModRepos).toEqual([source]);
+    expect(store.getSettings().mpCompatRepos).toEqual(settings.mpCompatRepos);
+    store.saveSettings({ ...settings, localModRepos: [] });
+    expect(store.getSettings().localModRepos).toEqual([]);
+    expect(await fetchMpCompatCatalog(opts)).toMatchObject({ repo: '', repos: [], fixes: [] });
+    expect(await installMpCompatFixes({ ...opts, folders: ['Example'], review: () => 'preview' })).toMatchObject({ ok: false });
+    expect(opts.fetchFn).not.toHaveBeenCalled();
+  });
+
+  it.each(['Example', '[Demo] Éditeurs'])('discovers %s independently of MPCompat without sharing the discovery cache', async folderName => {
+    const opts = { ...localOptions({ [folderName + '/About/About.xml']: about }), repos: [source] };
+    const local = await fetchMpCompatCatalog(opts);
+    expect(local.fixes).toMatchObject([{ folderName, installedActive: true, targetPackageIds: [] }]);
+    const mp = await fetchMpCompatCatalog({ ...opts, scope: 'multiplayer' });
+    expect(mp.fixes).toEqual([]);
+    expect(mp.fromCache).toBe(false);
+    expect(await fetchMpCompatCatalog(opts)).toMatchObject({ fromCache: true, fixes: local.fixes });
+  });
+
+  it('previews and installs only runtime files of a single root mod, under its repository name', async () => {
+    const opts = { ...localOptions({
+      'About/About.xml': about, 'Source/Test.cs': 'internal class Test {}', 'Defs/Thing.xml': '<Defs/>',
+    }), items: [{ ...source, folderName: 'Mods' }] };
+    const review = vi.fn(() => 'preview' as const);
+    expect((await installMpCompatFixes({ ...opts, review })).ok).toBe(true);
+    expect(review).toHaveBeenCalledWith(expect.objectContaining({
+      trust: 'unverified', files: [expect.objectContaining({ name: 'About/About.xml' }), expect.objectContaining({ name: 'Defs/Thing.xml' })],
+    }));
+    expect(fs.existsSync(path.join(opts.localModsPath, 'Mods'))).toBe(false);
+    expect((await installMpCompatFixes({ ...opts, review: () => 'apply' })).ok).toBe(true);
+    const installed = await fetchMpCompatCatalog({ ...opts, repos: [source] });
+    expect(installed.fixes).toMatchObject([{ repoRoot: true, folderName: 'Mods', installStatus: 'installed' }]);
+    expect(fs.readFileSync(path.join(opts.localModsPath, 'Mods', 'About', 'About.xml'), 'utf8')).toBe(about);
   });
 });
 

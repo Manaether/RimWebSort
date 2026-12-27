@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_WORKSHOP_IDS, type WorkshopDownloadStatus } from '#shared';
 import { downloadWorkshopIds, fetchItemStates, summarizeDownloads } from '../services/steam';
 
@@ -33,6 +33,10 @@ describe('download reports', () => {
 
 const ids = Array.from({ length: MAX_WORKSHOP_IDS + 1 }, (_, i) => String(i + 1));
 
+beforeEach(() => {
+  vi.stubGlobal('location', new URL('http://127.0.0.1:4173/'));
+  vi.stubGlobal('sessionStorage', { getItem: () => 'fixture' });
+});
 afterEach(() => vi.unstubAllGlobals());
 
 function downloadOk(workshopIds: string[]) {

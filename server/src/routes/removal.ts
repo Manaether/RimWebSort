@@ -30,7 +30,7 @@ export function registerRemovalRoutes(router: Router, { store, invalidateCache }
     const data = parseBody(deleteModSchema, body, res);
     if (!data) return;
     const { source, folderName, openSteamPage } = data;
-    const removal = removeModFolder(store.getSettings(), source, folderName);
+    const removal = removeModFolder(store.getSettings(), source, folderName, store.dataDir);
     // Even an interrupted recursive deletion can change the catalog.
     if (removal.ok || removal.status === 500) invalidateCache();
     if (!removal.ok) {
@@ -70,7 +70,7 @@ export function registerRemovalRoutes(router: Router, { store, invalidateCache }
     if (action === 'unsubscribe' && deleteLocalFolder !== false && settings.workshopPath) {
       for (const id of requested) {
         if (!succeeded.has(id)) continue;
-        const removal = removeModFolder(settings, 'workshop', id);
+        const removal = removeModFolder(settings, 'workshop', id, store.dataDir);
         if (removal.ok) deletedFolders.push(id);
         else if (removal.status !== 404) errors.push(`${id}: ${removal.error}`);
       }

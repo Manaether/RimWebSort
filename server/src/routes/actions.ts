@@ -1,3 +1,5 @@
+import { gameExecutable, launchArguments } from '../security/processExecution.js';
+import { confinedFile } from '../security/filesystem.js';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { parseBody } from './parseBody.js';
@@ -77,7 +79,7 @@ export function registerActionsRoutes(router: Router, { store, getState, invalid
       res.status(404).json({ error: 'About.xml not found' });
       return;
     }
-    openPathWithShell(aboutPath);
+    openPathWithShell(confinedFile(mod.path, aboutPath));
     res.json({ ok: true });
   });
 
@@ -209,10 +211,7 @@ export function registerActionsRoutes(router: Router, { store, getState, invalid
       freezeError(res, error);
       return;
     }
-    const args = settings.launchArgs
-      .split(/\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const args = launchArguments(settings.launchArgs);
 
     if (settings.launchMode === 'exe') {
       const exePath = path.join(settings.rimWorldPath, 'RimWorldWin64.exe');
@@ -220,7 +219,7 @@ export function registerActionsRoutes(router: Router, { store, getState, invalid
         res.status(404).json({ error: `Executable not found: ${exePath}` });
         return;
       }
-      const child = spawn(exePath, args, {
+      const child = spawn(gameExecutable(settings.rimWorldPath), args, {
         cwd: settings.rimWorldPath,
         detached: true,
         stdio: 'ignore',

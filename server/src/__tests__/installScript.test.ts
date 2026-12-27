@@ -23,9 +23,9 @@ describe('Windows installer and launcher batch scripts', () => {
 
     expect(installBat).toContain('OpenJS.NodeJS.LTS');
     expect(installBat).toContain('!NODE_MAJ! EQU 22 if !NODE_MIN! GEQ 12');
-    expect(installBat).toContain('call npm.cmd install');
+    expect(installBat).toContain('call npm.cmd ci --ignore-scripts');
     expect(installBat).toContain('call npm.cmd run build');
-    expect(installBat).toContain('npm.cmd install --omit=dev');
+    expect(installBat).toContain('npm.cmd ci --ignore-scripts --omit=dev');
     expect(installBat).toContain('--check');
     expect(installBat).toContain('--no-pause');
 

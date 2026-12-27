@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const userRulesSchema = z.object({
-  rules: z.record(
+  rules: z.record(z.string(),
     z.object({
       loadAfter: z.array(z.string()).optional(),
       loadBefore: z.array(z.string()).optional(),
@@ -15,7 +15,7 @@ export const userRulesSchema = z.object({
   ignoredReplacements: z.array(z.string()).optional(),
 });
 
-export const modMetaSchema = z.record(
+export const modMetaSchema = z.record(z.string(),
   z.object({
     tags: z.array(z.string()),
     color: z.string().optional(),

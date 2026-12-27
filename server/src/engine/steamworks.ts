@@ -1,3 +1,5 @@
+import { findTool } from '../security/processExecution.js';
+import { confinedFile } from '../security/filesystem.js';
 import {
   STEAM_APP_ID, STEAM_ACTIONS,
   type SteamUgcAction, type SteamUgcItemResult,
@@ -53,7 +55,7 @@ export function resolveSteamApiDll(rimWorldPath: string): string | null {
     path.join(rimWorldPath, 'RimWorldWin64_Data', 'Plugins', 'x86_64', 'steam_api64.dll'),
   ];
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
+    if (fs.existsSync(candidate)) return confinedFile(rimWorldPath, candidate);
   }
   return null;
 }
@@ -93,7 +95,7 @@ export async function runSteamUgcAction(params: {
     return { ok: false, error: 'Steamworks helper script missing' };
   }
 
-  const args = [scriptPath, '--app-id', STEAM_APP_ID, '--dll', dllPath, '--action', params.action];
+  const args = [confinedFile(PROJECT_ROOT, scriptPath), '--app-id', STEAM_APP_ID, '--dll', dllPath, '--action', params.action];
   if (params.workshopIds.length > 0) {
     args.push('--ids', params.workshopIds.join(','));
   }
@@ -104,9 +106,11 @@ export async function runSteamUgcAction(params: {
   const pythonCommands = ['python', 'py'];
   let lastErr: Error | null = null;
   for (const cmd of pythonCommands) {
-    const cmdArgs = cmd === 'py' ? ['-3', ...args] : args;
+    const executable = findTool(cmd);
+    if (!executable) continue;
+    const cmdArgs = cmd === 'py' ? ['-3', '-I', '-B', ...args] : ['-I', '-B', ...args];
     try {
-      const { stdout } = await execFileAsync(cmd, cmdArgs, {
+      const { stdout } = await execFileAsync(executable, cmdArgs, {
         timeout: 20000,
         windowsHide: true,
       });
@@ -124,6 +128,6 @@ export async function runSteamUgcAction(params: {
 
   return {
     ok: false,
-    error: `Failed to execute Python Steamworks helper: ${lastErr?.message || 'python not found'}`,
+    error: lastErr ? 'Steamworks helper failed or timed out. Check Steam before retrying.' : 'Python not found.',
   };
 }

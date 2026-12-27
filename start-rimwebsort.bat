@@ -23,14 +23,14 @@ if exist ".git" if exist "server\scripts\update-app.mjs" (
 )
 if not exist "node_modules" (
   echo Installing dependencies...
-  call npm.cmd install || exit /b 1
+  call npm.cmd ci --ignore-scripts || exit /b 1
 )
-if not exist "dist\server\src\index.js" (
+if not exist "dist\server\src\security\http.js" set "RWS_BUILD_REQUIRED=1"
+if not exist "dist\server\src\index.js" set "RWS_BUILD_REQUIRED=1"
+if defined RWS_BUILD_REQUIRED (
   echo Building RimWebSort...
   call npm.cmd run build || exit /b 1
 )
-echo Starting RimWebSort on http://127.0.0.1:4173 ...
-start "" http://127.0.0.1:4173
 node dist\server\src\index.js
 exit /b
 )

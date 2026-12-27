@@ -2,6 +2,12 @@
 
 This backlog contains 51 numbered items. Check each item once its acceptance criteria pass. Combined workflows reuse these items.
 
+The [security checklist](SECURITY_ROADMAP.md) covers the cross-cutting localhost, installer, library and release protections separately from the 51 product items.
+
+### Additional workflows
+
+- [x] **Local Mods from GitHub** shares the repository manager and reviewed installer with **Multiplayer → Compat Fixes**. Supports root mods, collections of top-level mod folders, independent source priorities and optional GitHub CLI access. Acceptance covers source isolation, keeping installed files after source removal and reviewing pinned files before installation.
+
 ## Resume after reset
 
 Copy this prompt into the next session.

@@ -51,7 +51,7 @@ export function useLibraryRefresh(
       interrupted = true;
     };
     stream.onopen = () => {
-      // EventSource retries automatically. A fresh scan catches any missed changes.
+      // The event stream retries automatically. A fresh scan catches any missed changes.
       if (interrupted) void refresh('reconnect');
       interrupted = false;
     };

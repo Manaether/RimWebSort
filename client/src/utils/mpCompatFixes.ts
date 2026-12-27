@@ -4,6 +4,7 @@ export type MpCompatFilter =
   | 'all'
   | 'recommended'
   | 'for_active'
+  | 'active'
   | 'installed'
   | 'updates'
   | 'not_installed';
@@ -63,6 +64,9 @@ export function filterMpCompatFixes(
         break;
       case 'for_active':
         if (!fix.targetActive) return false;
+        break;
+      case 'active':
+        if (!fix.installedActive) return false;
         break;
       case 'installed':
         if (!isInstalledStatus(fix.installStatus)) return false;

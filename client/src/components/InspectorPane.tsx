@@ -1,3 +1,4 @@
+import { LocalPreview } from './LocalPreview';
 import { getModProtection } from '../utils/modProtection';
 import { activeDependents } from '../utils/dependents';
 import { makeSteamClientUrl, makeSteamSearchUrl, makeSteamWebUrl, type ModRemovalMode } from '#shared';
@@ -151,7 +152,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
         style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
       >
         {mod.hasPreview ? (
-          <img
+          <LocalPreview
             src={api.previewUrl(mod.modKey)}
             alt={mod.name}
             className="w-full h-32 object-cover mod-preview-img"
