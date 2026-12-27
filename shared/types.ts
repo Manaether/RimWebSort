@@ -291,6 +291,21 @@ export interface ModListEntry {
   createdAt: string;
   updatedAt: string;
   source?: 'local' | 'rimsort' | 'save' | 'xml';
+  /** Source hints from a shared XML list. Local entries must not be replaced by Workshop forks. */
+  workshopHints?: Record<string, string>;
+}
+
+export interface ModListWorkshopPlan {
+  items: Array<{
+    packageId: string;
+    workshopId: string;
+    name?: string;
+    source: 'import' | 'database' | 'dependency';
+  }>;
+  skipped: Array<{
+    packageId: string;
+    reason: 'official' | 'local' | 'unresolved' | 'ambiguous';
+  }>;
 }
 
 export interface SaveFileSummary {

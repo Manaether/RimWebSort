@@ -22,6 +22,7 @@ import {
 } from '../../utils/listComparison';
 import { ModalShell } from './ModalShell';
 import { ModListTransfer } from './ModListTransfer';
+import { ListWorkshop } from './ListWorkshop';
 
 const DRAFT_LIST_ID = '__draft__';
 const SAVED_CONFIG_ID = '__saved_config__';
@@ -34,6 +35,7 @@ export interface ModListsModalProps {
   currentGameVersion?: string;
   diagnostics?: DiagnosticsResult | null;
   onUpdateLists: (lists: ModListEntry[]) => void;
+  onRefresh?: () => Promise<void>;
   onLoadList: (activeMods: string[], name: string) => void;
   onClose: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
@@ -47,11 +49,13 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
   currentGameVersion,
   diagnostics,
   onUpdateLists,
+  onRefresh,
   onLoadList,
   onClose,
   onToast,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [subscribing, setSubscribing] = useState(false);
   const [editName, setEditName] = useState('');
   const [baseCompareId, setBaseCompareId] = useState<string>(DRAFT_LIST_ID);
   const [targetCompareId, setTargetCompareId] = useState<string>('');
@@ -199,10 +203,11 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
       title="Mod Lists & Profiles"
       subtitle="Save, load, compare, import from RimSort, or export shareable lists."
       maxWidth="max-w-4xl"
-      onClose={onClose}
+      onClose={() => { if (!subscribing) onClose(); }}
       footer={
         <button
           onClick={onClose}
+          disabled={subscribing}
           className="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
           style={{ borderColor: 'var(--border-strong)' }}
         >
@@ -486,7 +491,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
             </div>
           ) : (
             modLists.map((list) => {
-              const missingInList = list.activeMods.filter((id) => !catalogById[id]).length;
+              const missingInList = new Set(list.activeMods.filter(id => !Object.hasOwn(catalogById, id.toLowerCase()))).size;
               const isRowDiffActive =
                 baseCompareId === DRAFT_LIST_ID && targetCompareId === list.id;
               return (
@@ -540,6 +545,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
 
                     <div className="flex flex-wrap items-center gap-1">
                       <button
+                        disabled={subscribing}
                         onClick={() => {
                           onLoadList(list.activeMods, list.name);
                           onClose();
@@ -551,6 +557,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                         Load
                       </button>
                       <button
+                        disabled={subscribing}
                         onClick={() => void handleOverwrite(list)}
                         className="px-2 py-1 rounded border cursor-pointer"
                         style={{ borderColor: 'var(--border-subtle)' }}
@@ -596,6 +603,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                         <Pencil className="w-3 h-3" />
                       </button>
                       <button
+                        disabled={subscribing}
                         onClick={() => void handleDelete(list.id)}
                         className="p-1.5 rounded border cursor-pointer"
                         style={{ borderColor: 'var(--border-subtle)', color: 'var(--danger)' }}
@@ -605,6 +613,10 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                       </button>
                     </div>
                   </div>
+                  {missingInList > 0 && (
+                    <ListWorkshop key={list.updatedAt} list={list} catalog={catalogById}
+                      busy={subscribing} setBusy={setSubscribing} onRefresh={onRefresh} />
+                  )}
                 </div>
               );
             })

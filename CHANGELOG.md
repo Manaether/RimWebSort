@@ -4,6 +4,8 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Subscribe to missing Workshop items from a saved or imported mod list. Shared XML exports carry Workshop IDs, and a preview separates already subscribed items and skipped mods.
+
 - Fixed “Unexpected request origin” in Firefox during startup diagnostics, scans and other local actions.
 
 - Manage GitHub repositories in **Local Mods** and **Multiplayer → Compat Fixes**. Each catalog has its own source priorities. Both support reviewed installs, updates and optional private access through GitHub CLI.

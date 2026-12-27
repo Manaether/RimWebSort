@@ -42,6 +42,14 @@ try {
     next();
   });
   app.use(security.boundary, jsonBody);
+  // Never send a browser fixture to the Steam account on the test machine.
+  const requests = [];
+  app.get('/api/workshop/subscribed', (_req, res) => res.json({ ok: true, ids: ['111'] }));
+  app.post('/api/actions/steam-ugc', (req, res) => {
+    requests.push(req.body);
+    res.json({ ok: true, action: 'subscribe', results: req.body.workshopIds.map(workshopId =>
+      ({ workshopId, ok: true, failed: false, timedOut: false })) });
+  });
   app.use('/api', createApiRouter(store));
   app.use(express.static('dist/client'), safeError);
   browser = process.argv.includes('--firefox')
@@ -75,6 +83,26 @@ try {
   await second.goto(url.origin);
   await second.waitForSelector(settingsButton);
   console.log('Second tab passed.');
+
+  await second.getByRole('button', { name: 'Lists & saves' }).click();
+  await second.getByText('Mod lists', { exact: true }).click();
+  await second.getByRole('button', { name: 'Import XML' }).click();
+  await second.getByPlaceholder('Name for imported list').fill('Shared list');
+  await second.getByPlaceholder('<ModsConfigData>...</ModsConfigData>').fill(
+    '<ModsConfigData><activeMods><li>already.subscribed</li><li>new.item</li><li>local.only</li></activeMods>' +
+    '<!-- RimWebSort:workshop 111 already.subscribed --><!-- RimWebSort:workshop 222 new.item -->' +
+    '<!-- RimWebSort:workshop local local.only --></ModsConfigData>');
+  await second.getByRole('button', { name: 'Import', exact: true }).click();
+  await second.getByRole('button', { name: 'Subscribe missing Workshop mods' }).click();
+  await second.getByText('1 already subscribed.', { exact: false }).waitFor();
+  await second.getByText('Skipped (1)', { exact: true }).waitFor();
+  if (requests.length) throw Error('Preview subscribed without confirmation.');
+  await second.getByRole('button', { name: 'Subscribe all (1)' }).click();
+  await second.getByText('Steam confirmed 1 subscription.', { exact: false }).waitFor();
+  if (requests.length !== 1 || requests[0].action !== 'subscribe' || requests[0].workshopIds.join() !== '222')
+    throw Error('Unexpected Workshop subscription selection.');
+  await second.keyboard.press('Escape');
+  console.log('Imported list review and mocked Workshop subscription passed.');
 
   // Exercise the real settings, catalog and review routes without contacting GitHub.
   const originalFetch = globalThis.fetch;

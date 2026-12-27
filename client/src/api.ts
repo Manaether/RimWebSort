@@ -33,6 +33,7 @@ import type {
   DiagnosticsResult,
   ModGroupsByProfile,
   ModListEntry,
+  ModListWorkshopPlan,
   ModPack,
   ModUpdateReport,
   ModsConfigData,
@@ -138,6 +139,8 @@ export const api = {
     ),
 
   listModLists: () => request<ModListEntry[]>('/api/modlists'),
+  listWorkshopPlan: (id: string) =>
+    request<ModListWorkshopPlan>(`/api/modlists/${encodeURIComponent(id)}/workshop`),
   createModList: (payload: {
     name: string;
     description: string;

@@ -5,6 +5,7 @@ import type { RouteContext } from '../services/catalog.js';
 import { CORE_ID, EXPORT_FORMATS, makeSteamWebUrl } from '#shared';
 import { parseModsConfigXmlContent, serializeModsConfigXml } from '../parsers/modsConfigParser.js';
 import { readRimSortModLists } from '../parsers/rimsortDbLoader.js';
+import { planListWorkshop, readWorkshopHints, withWorkshopHints } from '../services/listWorkshop.js';
 import type { ModListEntry } from '../types.js';
 
 export function registerModListsRoutes(router: Router, { store, getState }: RouteContext) {
@@ -18,6 +19,15 @@ export function registerModListsRoutes(router: Router, { store, getState }: Rout
 
   router.get('/modlists', (_req: Request, res: Response) => {
     res.json(store.getModLists());
+  });
+
+  router.get('/modlists/:id/workshop', (req, res) => {
+    const list = store.getModLists().find(entry => entry.id === req.params.id);
+    if (!list) {
+      res.status(404).json({ error: 'Mod list not found' });
+      return;
+    }
+    res.json(planListWorkshop(list, getState()));
   });
 
   router.post('/modlists', (req: Request, res: Response) => {
@@ -57,6 +67,7 @@ export function registerModListsRoutes(router: Router, { store, getState }: Rout
       activeMods: data.activeMods
         ? data.activeMods.map((id) => id.toLowerCase())
         : lists[idx].activeMods,
+      workshopHints: data.activeMods ? undefined : lists[idx].workshopHints,
       updatedAt: new Date().toISOString(),
     };
     lists[idx] = updated;
@@ -104,6 +115,7 @@ export function registerModListsRoutes(router: Router, { store, getState }: Rout
         tags: ['Imported'],
         gameVersion: config.version,
         activeMods: config.activeMods,
+        workshopHints: readWorkshopHints(data.xml, config.activeMods),
         createdAt: now,
         updatedAt: now,
         source: 'xml',
@@ -136,7 +148,7 @@ export function registerModListsRoutes(router: Router, { store, getState }: Rout
           (id) => state.catalogById[id]?.source === 'official' && id !== CORE_ID
         ),
       });
-      res.json({ content: xml, mime: 'application/xml' });
+      res.json({ content: withWorkshopHints(xml, ids, state.catalogById), mime: 'application/xml' });
       return;
     }
 

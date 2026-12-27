@@ -1,23 +1,41 @@
 import { MAX_WORKSHOP_IDS, type WorkshopDownloadResponse, type WorkshopDownloadStatus, type WorkshopItemStateResponse } from '#shared';
 import { api, ApiError } from '../api';
 
-export async function subscribeWorkshopIds(ids: string[]): Promise<void> {
+export interface WorkshopSubscriptionProgress {
+  confirmed: number;
+  total: number;
+  /** Requested IDs in batches that returned a subscription result. */
+  processed: number;
+}
+
+export async function subscribeWorkshopIds(
+  ids: string[],
+  onProgress?: (progress: WorkshopSubscriptionProgress) => void,
+): Promise<void> {
   const unique = [...new Set(ids)];
   let confirmed = 0;
   let failure: string | undefined;
   for (let i = 0; i < unique.length; i += MAX_WORKSHOP_IDS) {
     const workshopIds = unique.slice(i, i + MAX_WORKSHOP_IDS);
     try {
+      // The endpoint succeeds only if Steam confirms every requested ID.
       await api.steamUgc({ action: 'subscribe', workshopIds });
       confirmed += workshopIds.length;
     } catch (error) {
-      failure = (error as Error).message;
+      failure = error instanceof Error ? error.message : String(error);
       // Per-item failures don't prevent later batches. Stop if Steam is unavailable.
       if (!(error instanceof ApiError) || !error.results.length) break;
-      confirmed += error.results.filter(r => r.ok && !r.failed && !r.timedOut).length;
+      const requested = new Set(workshopIds);
+      const results = error.results.filter(result => result && requested.has(result.workshopId));
+      if (!results.length) break;
+      const succeeded = new Set(results
+        .filter(result => result.ok === true && result.failed === false && result.timedOut === false)
+        .map(result => result.workshopId));
+      confirmed += succeeded.size;
     }
+    onProgress?.({ confirmed, total: unique.length, processed: i + workshopIds.length });
   }
-  if (failure) throw new Error(`Steam confirmed ${confirmed}/${unique.length} subscriptions. ${failure}`);
+  if (failure !== undefined) throw new Error(`Steam confirmed ${confirmed}/${unique.length} subscriptions. ${failure}`);
 }
 
 /**

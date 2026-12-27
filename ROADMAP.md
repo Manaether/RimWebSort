@@ -95,6 +95,8 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 
 ## P2 · Mod list management
 
+- [x] **Missing Workshop items in saved lists** — Resolve list members independently of active dependencies, preview subscriptions, skip installed and already subscribed entries, and preserve the draft. Support XML transfer without a local RimSort database.
+
 - [x] **09 · Collapsible groups (M)** — Store named groups per profile using stable mod IDs. Preserve membership and collapsed state when sorting, filtering, saving or switching profiles.
 - [x] **10 · Multi-row reordering (S)** — Drag a selected active row to move the visible selection together in load order. Test noncontiguous selections, filtered lists, both directions, cancellation and one-step undo.
 - [x] **11 · Pinned and locked mods (M)** — Allow separate protection against movement, deactivation and deletion. Enforce it in drag, keyboard, bulk and sort operations. Explain conflicts with mandatory ordering rules.

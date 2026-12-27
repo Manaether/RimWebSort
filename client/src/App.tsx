@@ -474,6 +474,7 @@ const Workspace: React.FC = () => {
             currentGameVersion={mgr.gameVersion.full}
             diagnostics={mgr.diagnostics}
             onUpdateLists={mgr.setModLists}
+            onRefresh={mgr.refreshAll}
             onLoadList={(ids, name) => {
               const matched = mgr.modLists.find(
                 (l) => l.name === name && l.activeMods.length === ids.length
