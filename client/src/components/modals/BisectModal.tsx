@@ -1,3 +1,4 @@
+import { usePendingAction } from '../../hooks/usePendingAction';
 import React from 'react';
 import { Binary, CheckCircle2, Play, RotateCcw, XCircle } from 'lucide-react';
 import { api } from '../../api';
@@ -21,36 +22,43 @@ export const BisectModal: React.FC<BisectModalProps> = ({
   onApplyBatch,
   onClose,
 }) => {
-  const handleStart = async () => {
+  const { busy, error, run, isPending } = usePendingAction();
+
+  const requestClose = () => {
+    if (!isPending()) onClose();
+  };
+
+  const handleStart = () => run('Could not start the binary search.', async () => {
     const session = await api.startBisect(activeIds, []);
     onUpdateBisect(session);
     await onApplyBatch(session.currentBatchIds, false);
-  };
+  });
 
-  const handleStep = async (outcome: BisectOutcome) => {
+  const handleStep = (outcome: BisectOutcome) => run('Could not apply the next test batch.', async () => {
     const next = await api.stepBisect(outcome);
     onUpdateBisect(next);
     await onApplyBatch(next.currentBatchIds, false);
-  };
+  });
 
-  const handleFinish = async () => {
+  const handleFinish = () => run('Could not finish the binary search.', async () => {
     const res = await api.finishBisect();
     onUpdateBisect(null);
     if (res.restoredActiveIds.length > 0) {
       await onApplyBatch(res.restoredActiveIds, false);
     }
     onClose();
-  };
+  });
 
   return (
     <ModalShell
       title="Binary Search Mod Troubleshooter (Bisect)"
       subtitle="Narrows down a mod bug by testing half your non-core mods per step while keeping dependencies."
       maxWidth="max-w-2xl"
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <button
-          onClick={onClose}
+          disabled={busy}
+          onClick={requestClose}
           className="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
           style={{ borderColor: 'var(--border-strong)' }}
         >
@@ -58,7 +66,8 @@ export const BisectModal: React.FC<BisectModalProps> = ({
         </button>
       }
     >
-      <div className="space-y-4 text-xs">
+      {error && <p role="alert" className="mb-3 text-xs text-[var(--danger)]">{error}</p>}
+      <fieldset disabled={busy} className="space-y-4 text-xs">
         {!bisect ? (
           <div className="space-y-3">
             <p style={{ color: 'var(--text-secondary)' }}>
@@ -125,7 +134,7 @@ export const BisectModal: React.FC<BisectModalProps> = ({
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   onClick={() =>
-                    void onApplyBatch(bisect.currentBatchIds, true)
+                    void run('Could not launch the test batch.', () => onApplyBatch(bisect.currentBatchIds, true))
                   }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-semibold cursor-pointer"
                   style={{ backgroundColor: 'var(--success-bg)', color: 'var(--success)' }}
@@ -164,7 +173,7 @@ export const BisectModal: React.FC<BisectModalProps> = ({
             </div>
           </div>
         )}
-      </div>
+      </fieldset>
     </ModalShell>
   );
 };

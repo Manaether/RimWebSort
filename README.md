@@ -78,8 +78,57 @@ commit and does not compile source projects or unpack release archives.
 
 Use **Install** to add files or expand a row for **Install & enable**. Review the destination,
 commit and files before confirming. Save the active list to apply draft changes in RimWorld.
-**Installed · untracked** means the folder or package was detected without matching installation
-metadata. Check the existing copy before using **Sync**. Refresh the catalog to check for updates.
+**Untracked** means the mod matches a GitHub destination but lacks a matching installation
+record. **Local copy** means the folder has no matching source in this view. For MPCompat
+repositories, open **Multiplayer → Compat Fixes**.
+
+### Checking multiplayer builds
+
+Open **Multiplayer → Compat Fixes**. The build column compares the installed fix against
+the repository's test records. For a missing fix it checks the offered version against your
+game and installed targets. **Install status** separately tracks GitHub updates.
+
+| Build status | What to check |
+| --- | --- |
+| Verified | The recorded files match a passing test. Expand the row to see offline and live results separately. |
+| Untested update | The target version, target files or game build changed. Try a disposable multiplayer session. |
+| Multiplayer changed | Check the ColonyTogether version, API and any recorded native integration DLLs. |
+| Incompatible | A recorded test failed for this exact combination. Check the history for a newer fix. |
+| Unknown | Evidence is missing, testing is pending, or the selected build cannot be identified reliably. |
+
+After a Workshop update, rescan the library. Compat Fixes reassesses the scanned mods when
+visible or next opened, even when the GitHub catalog is cached. Use **Refresh from GitHub**
+to fetch new test records. **Needs review** filters unverified builds. **Revalidation report**
+downloads all such rows as JSON with version labels, fingerprints and reasons. These checks
+never toggle mods or change Workshop subscriptions.
+
+The [MPCompat matrix](https://github.com/Manaether/ColonyTogether-MPCompat#tested-builds)
+lists the tracked builds. Mod authors can provide `testedAgainst` and `compatibilityHistory`
+in [compat.json](https://github.com/Manaether/ColonyTogether-MPCompat/blob/main/tools/README.md).
+RimWebSort compares SHA-256 fingerprints of the listed files without loading their code.
+Version labels alone cannot detect a silent DLL replacement. Evidence is provided by each
+repository and applies only to the behavior tested.
+
+### Managing several local mods
+
+Select rows in either table or use the header checkbox to select all visible rows. Changing
+the search, status or source filter clears the selection. Each action shows its eligible count
+and accepts up to 50 mods. Close RimWorld and the dedicated server before replacing files.
+
+- **Install** downloads selected missing mods. The active list stays unchanged.
+- **Enable** and **Disable** change the selected packages in the draft. Save to apply the draft in RimWorld.
+- **Force resync** checks the latest revision of each selected repository and branch, including
+  installed mods that already report the same version. Review the files and commit before
+  confirming. The entire previous folder goes to `data/mpcompat-backups`. Local edits and
+  extra files stay in that backup. The replacement contains the reviewed runtime files.
+- **Delete local files** lists the exact folders before moving them to a recovery directory.
+  Workshop copies and subscriptions stay untouched. Removing the last installed copy of an
+  active mod also disables it in the draft when unlocked. Review and save the draft before
+  launching. Expand **Backup locations** to see where the originals went.
+
+To undo a removal, move the backed-up folder into the configured Local Mods directory and
+rescan. To undo a replacement, first move the replacement outside Local Mods, then restore
+the backed-up folder under its original name.
 
 Public sources need no login. For private repositories, sign in with GitHub CLI on the machine
 running RimWebSort. Create `data/github-cli-sources.json` with a JSON array such as

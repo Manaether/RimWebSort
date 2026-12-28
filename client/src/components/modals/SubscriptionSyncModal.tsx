@@ -32,7 +32,7 @@ interface SubscriptionSyncModalProps {
 }
 
 export const SubscriptionSyncModal: React.FC<SubscriptionSyncModalProps> = ({ queue, onToast }) => {
-  const { report, loading, error: loadError, reload } = useReport(api.workshopSync);
+  const { report, loading, error: loadError, reload } = useReport(api.workshopSync, 'Checking Workshop subscriptions…');
   const error = loadError || (report && !report.ok && (report.error || 'Sync check failed'));
   const entries = report?.entries ?? [];
   const summary = report?.summary;

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { usePendingAction } from '../../hooks/usePendingAction';
+import React, { useMemo, useState } from 'react';
 import { RotateCcw, Save } from 'lucide-react';
 import { api } from '../../api';
 import type { BackupEntry, ModRecord, ModsConfigData } from '../../types';
@@ -22,14 +23,8 @@ export const SaveConfigModal: React.FC<SaveConfigModalProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<'diff' | 'backups'>('diff');
-  const [backups, setBackups] = useState<BackupEntry[]>([]);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (tab === 'backups') {
-      api.listBackups().then(setBackups).catch(() => {});
-    }
-  }, [tab]);
+  const [backups, setBackups] = useState<BackupEntry[] | null>(null);
+  const { busy, error, run, isPending, clearError } = usePendingAction();
 
   const diff = useMemo(() => {
     const oldSet = new Set(savedConfig.activeMods);
@@ -43,31 +38,37 @@ export const SaveConfigModal: React.FC<SaveConfigModalProps> = ({
     return { added, removed, reordered };
   }, [activeIds, savedConfig.activeMods]);
 
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await onConfirmSave();
-      onClose();
-    } finally {
-      setSaving(false);
-    }
+  const requestClose = () => {
+    if (!isPending()) onClose();
   };
 
-  const handleRestore = async (filename: string) => {
+  const showBackups = () => run('Could not load backups.', async () => {
+    setTab('backups');
+    setBackups(null);
+    setBackups(await api.listBackups());
+  });
+
+  const handleSave = () => run('Could not write ModsConfig.xml.', async () => {
+    await onConfirmSave();
+    onClose();
+  });
+
+  const handleRestore = (filename: string) => run('Could not restore the backup.', async () => {
     const res = await api.restoreBackup(filename);
     onRestored(res.modsConfig);
     onClose();
-  };
+  });
 
   return (
     <ModalShell
       title="Save ModsConfig.xml & Backups"
       subtitle="Automatic timestamped backup is created before every write."
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
           <button
-            onClick={onClose}
+            disabled={busy}
+            onClick={requestClose}
             className="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
             style={{ borderColor: 'var(--border-strong)' }}
           >
@@ -75,25 +76,31 @@ export const SaveConfigModal: React.FC<SaveConfigModalProps> = ({
           </button>
           {tab === 'diff' && (
             <button
-              disabled={saving}
+              disabled={busy}
               onClick={() => void handleSave()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-40"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               <Save className="w-3.5 h-3.5" />
-              {saving ? 'Saving...' : `Write ModsConfig.xml (${activeIds.length} mods)`}
+              {busy ? 'Saving...' : `Write ModsConfig.xml (${activeIds.length} mods)`}
             </button>
           )}
         </>
       }
     >
       <div className="space-y-3 text-xs">
+        {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
         <div
           className="inline-flex rounded-md border p-0.5 gap-0.5"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
         >
           <button
-            onClick={() => setTab('diff')}
+            disabled={busy}
+            onClick={() => {
+              if (isPending()) return;
+              setTab('diff');
+              clearError();
+            }}
             className="px-2.5 py-1 rounded font-medium cursor-pointer"
             style={{
               backgroundColor: tab === 'diff' ? 'var(--bg-selected)' : 'transparent',
@@ -103,7 +110,8 @@ export const SaveConfigModal: React.FC<SaveConfigModalProps> = ({
             Pending Changes
           </button>
           <button
-            onClick={() => setTab('backups')}
+            disabled={busy}
+            onClick={() => void showBackups()}
             className="px-2.5 py-1 rounded font-medium cursor-pointer"
             style={{
               backgroundColor: tab === 'backups' ? 'var(--bg-selected)' : 'transparent',
@@ -156,7 +164,7 @@ export const SaveConfigModal: React.FC<SaveConfigModalProps> = ({
           </div>
         )}
 
-        {tab === 'backups' && (
+        {tab === 'backups' && backups && (
           <div className="space-y-1.5">
             {backups.length === 0 ? (
               <div className="p-6 text-center" style={{ color: 'var(--text-muted)' }}>
@@ -176,6 +184,7 @@ export const SaveConfigModal: React.FC<SaveConfigModalProps> = ({
                     </div>
                   </div>
                   <button
+                    disabled={busy}
                     onClick={() => void handleRestore(b.filename)}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold cursor-pointer"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}

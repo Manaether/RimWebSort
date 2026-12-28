@@ -8,8 +8,9 @@ import type { RouteContext } from '../services/catalog.js';
 import { readModsConfig } from '../parsers/modsConfigParser.js';
 import { fetchMpCompatCatalog, installMpCompatFixes } from '../services/mpCompatRepo.js';
 import { readHostSettings, saveHostSettings } from '../services/colonyTogetherHostSettings.js';
+import { checkLocalModRoots, LocalModRemovalReviews } from '../services/localModRemoval.js';
 
-export function registerMultiplayerRoutes(router: Router, { store, getState, invalidateCache }: RouteContext) {
+export function registerMultiplayerRoutes(router: Router, { store, getState, rebuildCache, invalidateCache }: RouteContext) {
   const repoSourceSchema = z.object({
     id: z.string(),
     label: z.string().optional(),
@@ -45,6 +46,7 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
         dataDir: store.dataDir,
         localModsPath: settings.localModsPath,
         catalogById: state.catalogById,
+        gameVersion: state.gameVersion?.full,
         activeIds,
         forceRefresh: data.refresh,
       });
@@ -63,6 +65,7 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
   const reviews = new Reviews();
   const installSchema = z.object({
     scope,
+    forceRefresh: z.boolean().optional(),
     reviewId: z.string().length(64).optional(),
     folders: z.array(z.string().min(1)).max(50).optional(),
     items: z.array(installItemSchema).max(50).optional(),
@@ -80,9 +83,11 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
     try {
       const settings = store.getSettings();
       const preview = req.path.endsWith('/preview');
+      checkLocalModRoots(settings, store.dataDir);
       const manifest: InstallReview[] = [];
       const result = await installMpCompatFixes({
         scope: data.scope,
+        forceRefresh: preview && data.forceRefresh === true,
         review: preview ? row => { manifest.push(row); return 'preview'; } : reviews.consume(data.reviewId ?? ''),
         folders: data.folders,
         items: data.items,
@@ -105,6 +110,37 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, inv
       res.json(result);
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  const removalReviews = new LocalModRemovalReviews();
+  const removalPreviewSchema = z.object({
+    items: z.array(z.object({
+      folderName: z.string().min(1).max(255),
+      packageIdLower: z.string().min(1).max(256),
+    })).min(1).max(50),
+  });
+  const removalSchema = z.object({ reviewId: z.string().regex(/^[a-f0-9]{64}$/) });
+
+  router.post('/multiplayer/compat-fixes/remove-preview', (req, res) => {
+    const data = parseBody(removalPreviewSchema, req.body, res);
+    if (!data) return;
+    try {
+      res.json(removalReviews.preview(data.items, store.getSettings(), store.dataDir, rebuildCache().mods, store.getModMeta()));
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message });
+    }
+  });
+
+  router.post('/multiplayer/compat-fixes/remove', (req, res) => {
+    const data = parseBody(removalSchema, req.body, res);
+    if (!data) return;
+    try {
+      res.json(removalReviews.apply(data.reviewId, store.getSettings(), store.dataDir, getState().mods, store.getModMeta()));
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message });
+    } finally {
+      invalidateCache();
     }
   });
 

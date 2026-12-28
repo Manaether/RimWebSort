@@ -1,3 +1,4 @@
+import { runActivity } from '../../services/activity';
 import { useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { CORE_ID, MAX_PACK_BYTES, type ModPack, type ModRecord, type PortableModPack } from '#shared';
@@ -41,7 +42,7 @@ export function PortablePackModal({
   async function run(label: string, operation: () => Promise<void>) {
     setError('');
     setBusy(label);
-    try { await operation(); }
+    try { await runActivity(label, operation); }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not process this pack.'); }
     finally { setBusy(''); }
   }

@@ -1,3 +1,4 @@
+import { runActivity } from '../../services/activity';
 import { useEffect, useState } from 'react';
 import { Archive, FolderOpen } from 'lucide-react';
 import type { SnapshotPreview, SnapshotSummary } from '#shared';
@@ -32,7 +33,7 @@ export function SnapshotsModal({
   async function run(label: string, operation: () => Promise<void>) {
     setError('');
     setBusy(label);
-    try { await operation(); }
+    try { await runActivity(label, operation); }
     catch (err) { setError((err as Error).message); }
     finally { setBusy(''); }
   }

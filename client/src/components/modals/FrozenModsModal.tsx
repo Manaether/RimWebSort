@@ -3,6 +3,7 @@ import { History, Snowflake } from 'lucide-react';
 import type { CopyInventory, FrozenComparison, FrozenRevision, ModRecord } from '#shared';
 import { InstalledCopies } from './InstalledCopies';
 import { api } from '../../api';
+import { useReport } from '../../hooks/useReport';
 import { compareFrozenCopy, switchFrozenCopy } from '../../services/frozenMods';
 import { runBulkQueue, type BulkQueueItemStatus } from '../../utils/bulkOperations';
 import { formatBytes } from '../../utils/format';
@@ -131,27 +132,14 @@ export function FrozenModsModal({ mods, activeIds, initialModKey, onClose, onRef
   const [results, setResults] = useState<Record<string, RowResult>>({});
   const [running, setRunning] = useState(false);
   const stop = useRef(false);
-  const [history, setHistory] = useState<FrozenRevision[] | null>(null);
-  const [historyError, setHistoryError] = useState('');
-  const [revision, setRevision] = useState(0);
   const [preview, setPreview] = useState<FrozenRevision>();
-
-  useEffect(() => {
-    let cancelled = false;
-    setHistoryError('');
-    setHistory(null);
-    void api.frozenHistory().then(rows => {
-      if (!cancelled) setHistory(rows.sort((a, b) => b.frozenAt.localeCompare(a.frozenAt)));
-    }).catch(error => {
-      if (!cancelled) setHistoryError((error as Error).message);
-    });
-    return () => { cancelled = true; };
-  }, [revision]);
+  const { report, loading, error: historyError, reload } = useReport(api.frozenHistory, 'Loading frozen copies…');
+  const history = loading ? null : report;
 
   const rows = batch ?? sources;
   const versions = (history ?? []).filter(row =>
     !initialModKey || row.workshopId === rows[0]?.folderName
-  );
+  ).sort((a, b) => b.frozenAt.localeCompare(a.frozenAt));
   const chosen = sources.filter(mod => selected.has(mod.modKey));
   const completed = Object.values(results).filter(row => row.status !== 'running').length;
   useEffect(() => () => { stop.current = true; }, []);
@@ -174,7 +162,7 @@ export function FrozenModsModal({ mods, activeIds, initialModKey, onClose, onRef
         },
       });
       if (report.succeeded) {
-        setRevision(value => value + 1);
+        reload();
         await onRefresh();
       }
       onToast(report.failed ? 'error' : report.skipped ? 'info' : 'success',
@@ -189,7 +177,7 @@ export function FrozenModsModal({ mods, activeIds, initialModKey, onClose, onRef
   if (preview) return (
     <FrozenCopyPreview revision={preview} onToast={onToast} onClose={() => setPreview(undefined)}
       onRefresh={async () => {
-        setRevision(value => value + 1);
+        reload();
         await onRefresh();
       }} />
   );
@@ -274,7 +262,7 @@ export function FrozenModsModal({ mods, activeIds, initialModKey, onClose, onRef
           </div>
           {historyError ? (
             <div role="alert" className="text-[var(--danger)]">
-              {historyError} <button className="tool-button" onClick={() => setRevision(value => value + 1)}>Retry</button>
+              {historyError} <button className="tool-button" onClick={reload}>Retry</button>
             </div>
           ) : !history ? <p>Loading history…</p> : !versions.length ? <p>No frozen copies yet.</p> : (
             <div className="max-h-[22vh] overflow-y-auto rounded-md bg-[var(--bg-elevated)] divide-y divide-[var(--border-subtle)]">

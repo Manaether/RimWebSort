@@ -143,7 +143,40 @@ export type MpCompatInstallStatus =
   | 'update_available'
   | 'installed_untracked';
 
+export interface CompatBuild {
+  packageId: string;
+  version?: string;
+  files: { path: string; sha256: string; assemblyMvid?: string }[];
+}
+
+export interface CompatBaseline {
+  patchVersion: string;
+  patchFiles?: CompatBuild['files'];
+  rimworld: string;
+  colonyTogether?: CompatBuild;
+  multiplayerApi?: number;
+  targets: CompatBuild[];
+  offline: 'passed' | 'pending' | 'failed';
+  live: 'confirmed' | 'pending' | 'failed';
+  note?: string;
+}
+
+export type CompatVerdict = 'verified' | 'untested_update' | 'multiplayer_changed' | 'incompatible' | 'unknown';
+
+export interface CompatAssessment {
+  status: CompatVerdict;
+  reasons: string[];
+  /** Baseline selected for the installed patch, or the offered patch when absent. */
+  baseline?: CompatBaseline;
+  history: CompatBaseline[];
+  installedVersion?: string;
+  checkedVersion?: string;
+  current: { packageId: string; version?: string; installed: boolean; hashes?: string[] }[];
+  gameVersion?: string;
+}
+
 export interface MpCompatFixEntry {
+  compatibility?: CompatAssessment;
   folderName: string;
   repoRoot?: boolean;
   packageId: string;
@@ -208,11 +241,28 @@ export interface InstallReview {
 
 export interface MpCompatInstallRequest {
   scope?: GithubModScope;
+  forceRefresh?: boolean;
   reviewId?: string;
   folders?: string[];
   items?: MpCompatInstallTarget[];
   repo?: string;
   branch?: string;
+}
+
+export interface LocalRemovalTarget {
+  folderName: string;
+  packageIdLower: string;
+}
+
+export interface LocalRemovalPreview {
+  reviewId: string;
+  backupRoot: string;
+  rows: LocalRemovalTarget[];
+}
+
+export interface LocalRemovalResponse {
+  backupRoot: string;
+  results: (LocalRemovalTarget & { ok: boolean; backupName?: string; error?: string })[];
 }
 
 export interface MpCompatInstallItemResult {

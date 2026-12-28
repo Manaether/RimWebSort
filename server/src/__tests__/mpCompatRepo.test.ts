@@ -5,6 +5,7 @@ import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeMpCompatRepos, parseGitHubRepoSlug, type ModRecord } from '#shared';
 import { DataStore } from '../config.js';
+import { sha256 } from '../security/filesystem.js';
 import {
   fetchMpCompatCatalog,
   installMpCompatFixes,
@@ -171,6 +172,59 @@ describe('isRuntimeModFile', () => {
 });
 
 describe('fetchMpCompatCatalog', () => {
+  it('rechecks builds on a cached catalog, including silent DLL replacements and prior patch releases', async () => {
+    const dataDir = makeTempDir('rws-builds-');
+    const localModsPath = makeTempDir('rws-local-');
+    const catalogById: Record<string, ModRecord> = {};
+    function install(packageId: string, version: string, bytes: string) {
+      const location = path.join(localModsPath, packageId);
+      fs.mkdirSync(path.join(location, 'About'), { recursive: true });
+      fs.mkdirSync(path.join(location, 'Assemblies'), { recursive: true });
+      fs.writeFileSync(path.join(location, 'About/About.xml'),
+        `<ModMetaData><packageId>${packageId}</packageId><modVersion>${version}</modVersion></ModMetaData>`);
+      fs.writeFileSync(path.join(location, 'Assemblies/Main.dll'), bytes);
+      catalogById[packageId] = makeModRecord({ packageId, name: packageId, path: location });
+    }
+    const files = (bytes: string) => [{ path: 'Assemblies/Main.dll', sha256: sha256(bytes) }];
+    const target = { packageId: 'target.mod', version: '2.0', files: files('release') };
+    const ct = { packageId: 'rimworld.multiplayer', version: '0.63', files: files('framework') };
+    const record = { patchVersion: '1.0.0', patchFiles: files('fix'), rimworld: '1.7.5041 rev1065',
+      multiplayerApi: 11, colonyTogether: ct, targets: [target], offline: 'passed', live: 'pending' };
+    const fetchFn = makeMockFetch({
+      'MPCompat_LfsQuests/About/About.xml': SAMPLE_ABOUT,
+      'MPCompat_LfsQuests/compat.json': JSON.stringify({ ...JSON.parse(SAMPLE_COMPAT), testedAgainst: record,
+        compatibilityHistory: [
+          { ...record, patchVersion: '0.9', patchFiles: files('old-fix'), live: 'failed' },
+          { ...record, targets: [{ ...target, files: files('earlier') }], live: 'confirmed' },
+        ] }),
+    });
+    const read = async (gameVersion = record.rimworld) => (await fetchMpCompatCatalog({
+      catalogById, localModsPath, dataDir, activeIds: [], fetchFn, gameVersion,
+    })).fixes[0].compatibility!;
+    install(ct.packageId, ct.version, 'framework');
+    expect(await read()).toMatchObject({ status: 'unknown', current: expect.arrayContaining([
+      expect.objectContaining({ packageId: target.packageId, installed: false })]) });
+    const requests = vi.mocked(fetchFn).mock.calls.length;
+    install(target.packageId, target.version, 'release');
+    expect(await read()).toMatchObject({ status: 'verified', checkedVersion: '1.0.0', baseline: { live: 'pending' } });
+    expect((await read('1.7.5042')).status).toBe('untested_update');
+    install(target.packageId, target.version, 'unannounced');
+    expect((await read()).status).toBe('untested_update');
+    install(ct.packageId, ct.version, 'changed');
+    expect((await read()).status).toBe('multiplayer_changed');
+    install(ct.packageId, ct.version, 'framework');
+    install(target.packageId, target.version, 'earlier');
+    expect(await read()).toMatchObject({ status: 'verified', baseline: { live: 'confirmed' } });
+    install(target.packageId, target.version, 'release');
+    install('mpcompat.lfs.quests', '0.8', 'unrecorded');
+    expect((await read()).status).toBe('unknown');
+    install('mpcompat.lfs.quests', '0.9', 'old-fix');
+    expect(await read()).toMatchObject({ status: 'incompatible', installedVersion: '0.9', baseline: { live: 'failed' } });
+    install('mpcompat.lfs.quests', '0.9', 'different');
+    expect((await read()).status).toBe('unknown');
+    expect(vi.mocked(fetchFn).mock.calls).toHaveLength(requests);
+  });
+
   it('fetches repo tree, caches results, matches targets, and detects install statuses', async () => {
     const dataDir = makeTempDir('rws-mp-data-');
     const localModsPath = makeTempDir('rws-mp-mods-');

@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../../api';
-import type { ParsedLogResult } from '../../types';
+import { useReport } from '../../hooks/useReport';
 import { ModalShell } from './ModalShell';
 
 interface LogViewerModalProps {
@@ -10,22 +10,9 @@ interface LogViewerModalProps {
 }
 
 export const LogViewerModal: React.FC<LogViewerModalProps> = ({ onInspectMod, onClose }) => {
-  const [log, setLog] = useState<ParsedLogResult | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { report: log, loading, error, reload } = useReport(api.getPlayerLog, 'Parsing game log…');
   const [levelFilter, setLevelFilter] = useState<'all' | 'error' | 'warning'>('all');
   const [search, setSearch] = useState('');
-
-  const load = () => {
-    setLoading(true);
-    api
-      .getPlayerLog()
-      .then(setLog)
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
 
   const entries = useMemo(() => {
     if (!log) return [];
@@ -52,7 +39,8 @@ export const LogViewerModal: React.FC<LogViewerModalProps> = ({ onInspectMod, on
       footer={
         <>
           <button
-            onClick={load}
+            onClick={reload}
+            disabled={loading}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs border cursor-pointer"
             style={{ borderColor: 'var(--border-strong)' }}
           >
@@ -71,6 +59,8 @@ export const LogViewerModal: React.FC<LogViewerModalProps> = ({ onInspectMod, on
     >
       {loading ? (
         <div className="p-6 text-center text-xs">Parsing game log...</div>
+      ) : error ? (
+        <p role="alert">{error}</p>
       ) : !log?.exists ? (
         <div className="p-6 text-center text-xs space-y-1.5" style={{ color: 'var(--text-muted)' }}>
           <div>Could not find a RimWorld log file at {log?.path || '(unconfigured)'}.</div>

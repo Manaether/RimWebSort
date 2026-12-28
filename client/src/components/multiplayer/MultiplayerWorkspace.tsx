@@ -8,7 +8,7 @@ import { RefreshCw, Users } from 'lucide-react';
 import { api } from '../../api';
 import { useReport } from '../../hooks/useReport';
 import { localMetrics } from '../../services/localMetrics';
-import type { AppSettings } from '../../types';
+import type { AppSettings, ModRecord } from '../../types';
 import { PlayerSyncPanel, type PlayerSyncProps } from '../modals/PlayerSyncPanel';
 import { ColonyTogetherAuditPanels, type AuditSubTab } from './ColonyTogetherAuditPanels';
 import { CompatFixesPanel } from './CompatFixesPanel';
@@ -24,6 +24,7 @@ export type MultiplayerTab =
 type SectionId = 'compat' | 'host_settings' | 'sync' | 'diagnostics';
 
 interface MultiplayerWorkspaceProps extends PlayerSyncProps {
+  mods: ModRecord[];
   initialTab?: MultiplayerTab;
   settings: AppSettings;
   onSettingsSaved: (next: AppSettings) => void;
@@ -44,6 +45,7 @@ function formatTimestamp(mtimeMs: number): string {
 export const MultiplayerWorkspace: React.FC<MultiplayerWorkspaceProps> = ({
   initialTab = 'compat',
   activeIds,
+  mods,
   catalogById,
   settings,
   onSettingsSaved,
@@ -77,7 +79,7 @@ export const MultiplayerWorkspace: React.FC<MultiplayerWorkspaceProps> = ({
     (signal: AbortSignal) => api.getColonyTogetherReport(activeIds, signal),
     [activeIds]
   );
-  const { report, loading, error, reload: loadReport } = useReport(loadAudit);
+  const { report, loading, error, reload: loadReport } = useReport(loadAudit, 'Running multiplayer diagnostics…');
 
   const activeSet = useMemo(
     () => new Set(activeIds.map((id) => id.toLowerCase())),
@@ -217,6 +219,7 @@ export const MultiplayerWorkspace: React.FC<MultiplayerWorkspaceProps> = ({
         </header>
 
         <CompatFixesPanel
+          mods={mods}
           visible={section === 'compat'}
           activeIds={activeIds}
           catalogById={catalogById}

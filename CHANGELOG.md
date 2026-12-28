@@ -4,6 +4,12 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- **Multiplayer → Compat Fixes** now compares installed files against tested builds, separates offline checks from live results and keeps earlier version records. Use **Needs review** and export the JSON report after a Workshop update.
+
+- Select multiple mods in **Local Mods** and **Multiplayer → Compat Fixes**. Install missing mods, force a fresh GitHub sync or move reviewed local folders to a backup. The tables also support sorting and selecting all visible results.
+
+- Rescan and report refreshes now show a spinner, the action name and elapsed time. Slower saves, imports, Workshop requests and other actions show the same popup. Automatic library refreshes stay quiet.
+
 - Subscribe to missing Workshop items from a saved or imported mod list. Shared XML exports carry Workshop IDs, and a preview separates already subscribed items and skipped mods.
 
 - Fixed “Unexpected request origin” in Firefox during startup diagnostics, scans and other local actions.

@@ -63,7 +63,7 @@ export function TexturesModal({ mods, activeIds, catalog, onClose, onRefresh, in
     const overview = await api.scanTextures([...installed.keys()], signal, options);
     return { options, overview };
   }, [installed, options]);
-  const { report, loading, error: scanError, reload } = useReport(storage || busy || dirty ? null : scan);
+  const { report, loading, error: scanError, reload } = useReport(storage || busy || dirty ? null : scan, 'Scanning textures…');
   const overview = !busy && !dirty && !loading && report?.options === options ? report.overview : null;
 
   useEffect(() => {
@@ -142,7 +142,7 @@ export function TexturesModal({ mods, activeIds, catalog, onClose, onRefresh, in
           ) : starting ? 'Starting…' : dirty ? (
             <>
               <span className="mr-auto">Settings changed. Update the preview to check counts and VRAM.</span>
-              <button className="tool-button primary" onClick={() => { setError(''); setOptions(draft); }}>Update preview</button>
+              <button className="tool-button primary" onClick={() => { setError(''); setOptions(draft); reload(); }}>Update preview</button>
             </>
           ) : overview && (
             <>

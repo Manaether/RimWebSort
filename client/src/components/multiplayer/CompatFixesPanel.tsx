@@ -1,26 +1,25 @@
-import { InstallReviewDialog } from './InstallReviewDialog';
+import { LocalModTable } from './LocalModTable';
+import { useLocalModActions } from './LocalModActions';
+import { localModRows, rowId, toTarget } from '../../utils/localModRows';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_MPCOMPAT_REPOS,
   type GithubModScope,
   type MpCompatCatalogResponse,
-  type MpCompatFixEntry,
-  type MpCompatInstallTarget,
   type MpCompatRepoSource,
 } from '#shared';
 import {
   AlertTriangle,
   ArrowUpCircle,
-  ChevronDown,
-  ChevronRight,
   Download,
-  ExternalLink,
   FolderGit2,
   RefreshCw,
   Search,
 } from 'lucide-react';
 import { api } from '../../api';
+import { downloadJson } from '../../services/downloadJson';
 import type { AppSettings, ModRecord } from '../../types';
+import { compatRevalidationReport, needsCompatReview } from '../../utils/compatRevalidation';
 import {
   filterMpCompatFixes,
   isInstalledStatus,
@@ -29,10 +28,12 @@ import {
   type MpCompatFilter,
 } from '../../utils/mpCompatFixes';
 import { CompatSourcesDrawer } from './CompatSourcesDrawer';
-import { ToggleSwitch } from './HostSettingsPanel';
+
+type CatalogResult = { key: string; scannedMods?: ModRecord[]; checkedAt: number; data: MpCompatCatalogResponse };
 
 interface CompatFixesPanelProps {
   visible: boolean;
+  mods: ModRecord[];
   scope?: GithubModScope;
   activeIds: string[];
   catalogById: Record<string, ModRecord>;
@@ -47,6 +48,7 @@ interface CompatFixesPanelProps {
 
 export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
   visible,
+  mods,
   scope = 'multiplayer',
   activeIds,
   catalogById,
@@ -59,26 +61,22 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
   onToast,
 }) => {
   const isLocal = scope === 'local';
-  const itemName = isLocal ? 'mod' : 'fix';
-  const itemsName = isLocal ? 'mods' : 'fixes';
   const catalogName = isLocal ? 'GitHub mods' : 'compatibility fixes';
   const configuredRepos = useMemo<MpCompatRepoSource[]>(
     () => isLocal ? settings.localModRepos ?? [] : settings.mpCompatRepos ?? DEFAULT_MPCOMPAT_REPOS,
     [isLocal, settings.localModRepos, settings.mpCompatRepos]
   );
 
-  const [review, setReview] = useState<{ rows: import('#shared').InstallReview[]; finish: (ok: boolean) => void }>();
-  const [catalogResult, setCatalogResult] = useState<{ key: string; data: MpCompatCatalogResponse }>();
+  const [catalogResult, setCatalogResult] = useState<CatalogResult>();
+  const loadedCatalog = useRef<CatalogResult | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [installingKeys, setInstallingKeys] = useState<Set<string>>(() => new Set());
-  const [filter, setFilter] = useState<MpCompatFilter>('all');
+  const [selected, setSelected] = useState(new Set<string>());
+  const [filter, setFilter] = useState<MpCompatFilter | 'review'>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const catalogRequestId = useRef(0);
-  const pendingReview = useRef<{ abandon: () => void } | null>(null);
   const activeIdsRef = useRef<string[]>(activeIds);
   activeIdsRef.current = activeIds;
 
@@ -86,15 +84,24 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
     () => JSON.stringify([scope, configuredRepos]),
     [scope, configuredRepos]
   );
-  const catalog = catalogResult?.key === reposKey ? catalogResult.data : null;
+  const scannedMods = isLocal ? undefined : mods;
+  const currentInput = useRef({ reposKey, scannedMods, visible });
+  currentInput.current = { reposKey, scannedMods, visible };
+  const currentCatalog = catalogResult?.key === reposKey && catalogResult.scannedMods === scannedMods
+    ? catalogResult : null;
+  const catalog = currentCatalog?.data;
 
   const loadCatalog = useCallback(
     async (
       forceRefresh = false,
       signal?: AbortSignal
     ) => {
+      const input = currentInput.current;
+      if (!input.visible || input.reposKey !== reposKey) return;
       const requestId = ++catalogRequestId.current;
-      const isCurrent = () => !signal?.aborted && requestId === catalogRequestId.current;
+      const isCurrent = () => !signal?.aborted && requestId === catalogRequestId.current
+        && currentInput.current.visible && currentInput.current.reposKey === input.reposKey
+        && currentInput.current.scannedMods === input.scannedMods;
       setLoading(true);
       setError(null);
       try {
@@ -103,7 +110,9 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
           signal
         );
         if (!isCurrent()) return;
-        setCatalogResult({ key: reposKey, data });
+        const result = { key: reposKey, scannedMods: input.scannedMods, checkedAt: Date.now(), data };
+        loadedCatalog.current = result;
+        setCatalogResult(result);
         if (data.error) {
           setError(data.error);
         }
@@ -117,17 +126,18 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
   );
 
   useEffect(() => {
-    if (!visible) return;
-    if (catalogResult?.key === reposKey) return;
+    if (!visible) {
+      ++catalogRequestId.current;
+      setLoading(false);
+      return;
+    }
+    if (loadedCatalog.current?.key === reposKey && loadedCatalog.current.scannedMods === scannedMods) return;
     const controller = new AbortController();
     void loadCatalog(false, controller.signal);
     return () => controller.abort();
-  }, [visible, reposKey, catalogResult?.key, loadCatalog]);
+  }, [visible, reposKey, scannedMods, loadCatalog]);
 
-  useEffect(() => {
-    if (!visible) return;
-    return () => pendingReview.current?.abandon();
-  }, [visible]);
+  useEffect(() => { setSelected(new Set()); }, [reposKey, filter, search, sourceFilter, visible]);
 
   const activeSet = useMemo(
     () => new Set(activeIds.map((id) => id.toLowerCase())),
@@ -135,118 +145,45 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
   );
 
   const enabledRepoCount = configuredRepos.filter((r) => r.enabled).length;
-  const showSourceBadges = enabledRepoCount > 1;
+  const showSourceBadges = enabledRepoCount > 1 || (isLocal && enabledRepoCount > 0);
 
   // Re-evaluate active and target status from live draft/catalog props for instant toggle feedback.
   const liveFixes = useMemo(() => {
-    if (!catalog) return [];
     const modsList = Object.values(catalogById);
-    const enriched = catalog.fixes.map((fix) => {
+    const enriched = localModRows(catalog?.fixes ?? [], mods, activeSet, isLocal).map((fix) => {
       const targetMod = isLocal ? undefined : (
         (fix.targetWorkshopId
           ? modsList.find((m) => m.workshopId === fix.targetWorkshopId)
           : undefined) ??
         fix.targetPackageIds.map((id) => catalogById[id]).find(Boolean)
       );
-      const localMod = catalogById[fix.packageIdLower];
-      const installStatus =
-        fix.installStatus === 'not_installed' && localMod
-          ? 'installed_untracked'
-          : fix.installStatus;
       return {
         ...fix,
-        installStatus,
-        installedActive: activeSet.has(fix.packageIdLower),
         targetInstalled: Boolean(targetMod),
         targetActive: Boolean(targetMod && activeSet.has(targetMod.packageIdLower)),
         targetModIdLower: targetMod?.packageIdLower,
       };
     });
     return sortMpCompatFixes(enriched);
-  }, [catalog, catalogById, activeSet, isLocal]);
+  }, [catalog, mods, catalogById, activeSet, isLocal]);
 
   const summary = useMemo(() => summarizeMpCompatFixes(liveFixes), [liveFixes]);
+  const reviewFixes = useMemo(() => isLocal ? [] : liveFixes.filter(needsCompatReview), [isLocal, liveFixes]);
   const filteredFixes = useMemo(
-    () => filterMpCompatFixes(liveFixes, filter, search, showSourceBadges ? sourceFilter : 'all'),
-    [liveFixes, filter, search, showSourceBadges, sourceFilter]
+    () => filterMpCompatFixes(filter === 'review' && !isLocal ? reviewFixes : liveFixes,
+      filter === 'review' ? 'all' : filter, search, showSourceBadges ? sourceFilter : 'all'),
+    [liveFixes, reviewFixes, filter, isLocal, search, showSourceBadges, sourceFilter]
   );
 
-  const installItems = async (items: MpCompatInstallTarget[], enableAfter: boolean) => {
-    if (items.length === 0) return;
-    const approval = new AbortController();
-    pendingReview.current = { abandon: () => approval.abort() };
-    const keys = items.map((item) => `${item.repo ?? ''}:${item.folderName}`);
-    setInstallingKeys((prev) => {
-      const next = new Set(prev);
-      for (const k of keys) next.add(k);
-      return next;
-    });
-    try {
-      const { reviews, reviewId } = await api.previewMpCompatFixes({ items, scope });
-      if (approval.signal.aborted) return;
-      const confirmed = await new Promise<boolean>((finish) => {
-        approval.signal.addEventListener('abort', () => finish(false), { once: true });
-        setReview({ rows: reviews, finish });
-      });
-      setReview(undefined);
-      pendingReview.current = null;
-      if (!confirmed || approval.signal.aborted) return;
-      const res = await api.installMpCompatFixes({ items, reviewId, scope });
-      const succeeded = res.results.filter((r) => r.ok);
-      const failed = res.results.filter((r) => !r.ok);
+  // A refresh can remove rows even if the filters did not change.
+  useEffect(() => {
+    const visibleIds = new Set(filteredFixes.map(rowId));
+    setSelected(prev => [...prev].every(id => visibleIds.has(id)) ? prev : new Set([...prev].filter(id => visibleIds.has(id))));
+  }, [filteredFixes]);
 
-      if (succeeded.length > 0) {
-        await onRefresh();
-        if (enableAfter) {
-          const ids = succeeded
-            .map((r) => r.packageIdLower)
-            .filter((id): id is string => Boolean(id));
-          if (ids.length > 0) {
-            onEnableMods(ids);
-          }
-        }
-        await loadCatalog(false);
-        const label = succeeded.length === 1
-          ? succeeded[0].folderName
-          : `${succeeded.length} ${itemsName}`;
-        onToast(
-          'success',
-          enableAfter ? `Installed & enabled ${label}.` : `Installed/updated ${label}.`
-        );
-      }
-
-      if (failed.length > 0) {
-        const first = failed[0];
-        onToast(
-          'error',
-          `Failed to install ${failed.length} ${failed.length === 1 ? itemName : itemsName}: ${first.folderName} — ${first.error || 'unknown error'}`
-        );
-      }
-    } catch (err) {
-      if (!approval.signal.aborted) onToast('error', (err as Error).message);
-    } finally {
-      pendingReview.current = null;
-      setInstallingKeys((prev) => {
-        const next = new Set(prev);
-        for (const k of keys) next.delete(k);
-        return next;
-      });
-    }
-  };
-
-  const toggleExpand = (rowKey: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(rowKey)) next.delete(rowKey);
-      else next.add(rowKey);
-      return next;
-    });
-  };
-
-  const toTarget = (fix: MpCompatFixEntry): MpCompatInstallTarget => ({
-    folderName: fix.folderName,
-    repo: fix.sourceRepo,
-    branch: fix.sourceBranch,
+  const { pending, feedback, installItems, removeItems } = useLocalModActions({
+    scope, visible, mods, activeSet, onEnableMods, onDisableMods, onToast, onRefresh,
+    onReload: loadCatalog, clearSelection: () => setSelected(new Set()),
   });
 
   const missingForActive = liveFixes.filter((f) => f.targetActive && f.installStatus === 'not_installed');
@@ -258,16 +195,17 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
     .filter((f) => f.installedActive)
     .map((f) => f.packageIdLower);
 
-  const busy = installingKeys.size > 0;
+  const busy = pending || loading;
 
   if (!visible) return null;
 
-  const filterButtons: Array<[MpCompatFilter, string]> = [
+  const filterButtons: Array<[MpCompatFilter | 'review', string]> = [
     ['all', `All (${summary.total})`],
     isLocal ? ['active', `Active (${summary.active})`] : ['recommended', `Recommended (${summary.recommended})`],
     ['installed', `Installed (${summary.installed})`],
     ['updates', `Updates (${summary.updatesAvailable})`],
   ];
+  if (!isLocal) filterButtons.push(['review', `Needs review (${reviewFixes.length})`]);
 
   const primaryBulk =
     missingForActive.length > 0
@@ -304,9 +242,9 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
 
   return (
     <div className="space-y-3">
-      {review && <InstallReviewDialog {...review} title={`Review ${catalogName}`} />}
+      {feedback}
       {/* Compact single toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
+      <fieldset disabled={pending} className="flex flex-wrap items-center gap-2 min-w-0">
         <div className="relative flex-1 min-w-[200px]">
           <Search
             className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -366,7 +304,16 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
         )}
 
         <div className="flex items-center gap-1.5 ml-auto">
-          {primaryBulk && (
+          {!isLocal && <button
+            type="button"
+            className="tool-button outlined disabled:opacity-50"
+            disabled={busy || reviewFixes.length === 0}
+            title="Download all fixes needing build review"
+            onClick={() => downloadJson('mpcompat-revalidation', compatRevalidationReport(reviewFixes), true)}
+          >
+            <Download className="w-3.5 h-3.5" /> Revalidation report
+          </button>}
+          {primaryBulk && !selected.size && (
             <button
               type="button"
               disabled={primaryBulk.disabled}
@@ -380,6 +327,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
           )}
           <button
             type="button"
+            disabled={pending}
             aria-expanded={sourcesOpen}
             onClick={() => setSourcesOpen((open) => !open)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium border cursor-pointer btn-transition whitespace-nowrap"
@@ -395,7 +343,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
           <button
             type="button"
             onClick={() => void loadCatalog(true)}
-            disabled={loading || enabledRepoCount === 0}
+            disabled={busy || enabledRepoCount === 0}
             aria-label="Refresh from GitHub"
             title="Refresh from GitHub"
             className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] border cursor-pointer disabled:opacity-50 btn-transition"
@@ -407,19 +355,21 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
-      </div>
+      </fieldset>
 
       {/* Inline multi-repo source drawer */}
       {sourcesOpen && (
-        <CompatSourcesDrawer
-          scope={scope}
-          settings={settings}
-          repos={configuredRepos}
-          statuses={catalog?.repos ?? []}
-          onSettingsSaved={onSettingsSaved}
-          onReposChanged={() => setSourceFilter('all')}
-          onToast={onToast}
-        />
+        <fieldset disabled={pending} className="min-w-0">
+          <CompatSourcesDrawer
+            scope={scope}
+            settings={settings}
+            repos={configuredRepos}
+            statuses={catalog?.repos ?? []}
+            onSettingsSaved={onSettingsSaved}
+            onReposChanged={() => setSourceFilter('all')}
+            onToast={onToast}
+          />
+        </fieldset>
       )}
 
       {catalog && !catalog.localModsConfigured && (
@@ -443,7 +393,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
         </div>
       ))}
 
-      {error && !catalog?.fixes.length && (
+      {error && (!isLocal || !catalog?.fixes.length) && (
         <div
           className="rounded-md border p-3 text-xs"
           style={{ backgroundColor: 'var(--danger-bg)', borderColor: 'var(--danger)', color: 'var(--danger)' }}
@@ -458,6 +408,11 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
         </div>
       )}
 
+      {isLocal && !configuredRepos.length && !sourcesOpen && (
+        <button type="button" className="tool-button outlined" onClick={() => setSourcesOpen(true)}>
+          <FolderGit2 size={14} /> Add a GitHub repository
+        </button>
+      )}
       {catalog && filteredFixes.length === 0 && (
         <div
           className="rounded-lg border p-6 text-center text-xs"
@@ -467,255 +422,18 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
             color: 'var(--text-muted)',
           }}
         >
-          {configuredRepos.length === 0 && isLocal ? (
-            <button type="button" className="font-medium underline cursor-pointer" onClick={() => setSourcesOpen(true)}>
-              Add a GitHub repository
-            </button>
-          ) : enabledRepoCount === 0
+          {isLocal && !configuredRepos.length ? 'No matching local mods.' : enabledRepoCount === 0
             ? 'All repositories are disabled. Open Sources to enable one.'
+            : filter === 'review' ? 'No fixes need build review in this view.'
             : `No ${catalogName} match the current filter.`}
         </div>
       )}
 
-      {/* Scannable divide-y row list */}
-      {filteredFixes.length > 0 && (
-        <div
-          className="rounded-lg border divide-y overflow-hidden"
-          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-        >
-          {filteredFixes.map((fix) => {
-            const rowKey = `${fix.sourceId}:${fix.folderName}`;
-            const isInstalled = isInstalledStatus(fix.installStatus);
-            const isInstalling = installingKeys.has(`${fix.sourceRepo}:${fix.folderName}`);
-            const isExpanded = expanded.has(rowKey);
-            const sourcePath = fix.repoRoot ? '' : `/${encodeURIComponent(fix.folderName)}`;
-            const sourceUrl = `https://github.com/${fix.sourceRepo}/tree/${encodeURIComponent(fix.sourceBranch)}${sourcePath}`;
-            const description = isLocal ? fix.description : fix.covers;
-
-            return (
-              <div key={rowKey} style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="px-3 py-2 flex items-center justify-between gap-3 hover:bg-[var(--bg-hover)] transition-colors">
-                  {/* Left: identity & subtle contextual badges */}
-                  <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-semibold text-xs truncate">{fix.name}</span>
-                    {!isLocal && (
-                      <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                        for{' '}
-                        {fix.targetModIdLower ? (
-                          <button
-                            type="button"
-                            onClick={() => onInspect(fix.targetModIdLower!)}
-                            className="hover:underline cursor-pointer"
-                            style={{ color: 'var(--text-secondary)' }}
-                          >
-                            {fix.targetModName}
-                          </button>
-                        ) : (
-                          <span style={{ color: 'var(--text-secondary)' }}>{fix.targetModName}</span>
-                        )}
-                      </span>
-                    )}
-
-                    {fix.installStatus === 'update_available' && (
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-                        style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
-                      >
-                        Update
-                      </span>
-                    )}
-                    {fix.installStatus === 'installed_untracked' && (
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-                        style={{ backgroundColor: 'var(--info-bg)', color: 'var(--info)' }}
-                      >
-                        {isLocal ? 'Installed · untracked' : 'Local'}
-                      </span>
-                    )}
-                    {isLocal && fix.installStatus === 'installed' && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px]" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>
-                        Installed
-                      </span>
-                    )}
-                    {!isLocal && !fix.targetInstalled && (
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px]"
-                        style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}
-                      >
-                        Target missing
-                      </span>
-                    )}
-                    {(showSourceBadges || isLocal) && (
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-mono"
-                        style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
-                      >
-                        {fix.sourceLabel || fix.sourceRepo}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Right: single primary action + expand chevron */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    {!isInstalled ? (
-                      <button
-                        type="button"
-                        disabled={busy || !catalog?.localModsConfigured}
-                        onClick={() => void installItems([toTarget(fix)], !isLocal)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer disabled:opacity-50 btn-transition"
-                        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                      >
-                        <Download className="w-3 h-3" />
-                        {isInstalling ? 'Installing…' : 'Install'}
-                      </button>
-                    ) : (
-                      <>
-                        {fix.installStatus === 'update_available' && (
-                          <button
-                            type="button"
-                            disabled={busy || !catalog?.localModsConfigured}
-                            onClick={() => void installItems([toTarget(fix)], false)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer disabled:opacity-50 btn-transition"
-                            style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
-                          >
-                            <ArrowUpCircle className="w-3 h-3" />
-                            {isInstalling ? 'Updating…' : 'Update'}
-                          </button>
-                        )}
-                        <ToggleSwitch
-                          checked={fix.installedActive}
-                          label={`Toggle ${fix.name}`}
-                          onChange={(next) =>
-                            next
-                              ? onEnableMods([fix.packageIdLower])
-                              : onDisableMods([fix.packageIdLower])
-                          }
-                        />
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(rowKey)}
-                      className="p-1 rounded cursor-pointer hover:bg-[var(--bg-elevated)]"
-                      style={{ color: 'var(--text-muted)' }}
-                      aria-label={isExpanded ? 'Hide details' : 'Show details'}
-                    >
-                      {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Expanded detail drawer */}
-                {isExpanded && (
-                  <div
-                    className="px-3 py-2.5 border-t space-y-2 text-[11px]"
-                    style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-                  >
-                    {description && (
-                      <p className="leading-relaxed whitespace-pre-line" style={{ color: 'var(--text-primary)' }}>
-                        {description}
-                      </p>
-                    )}
-                    {!isLocal && fix.missing && (
-                      <div>
-                        <span className="font-semibold" style={{ color: 'var(--warning)' }}>Limitations: </span>
-                        <span style={{ color: 'var(--text-secondary)' }}>{fix.missing}</span>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap gap-x-4 gap-y-1" style={{ color: 'var(--text-muted)' }}>
-                      <span>
-                        ID: <span className="font-mono" style={{ color: 'var(--text-secondary)' }}>{fix.packageIdLower}</span>
-                      </span>
-                      {fix.modVersion && (
-                        <span>
-                          Version: <span className="font-mono" style={{ color: 'var(--text-secondary)' }}>v{fix.modVersion}</span>
-                        </span>
-                      )}
-                      {fix.supportedVersions.length > 0 && (
-                        <span>
-                          RimWorld: <span className="font-mono" style={{ color: 'var(--text-secondary)' }}>{fix.supportedVersions.join(', ')}</span>
-                        </span>
-                      )}
-                      <span>{fix.repoFileCount} runtime file(s)</span>
-                      {!isLocal && fix.status && fix.status !== 'unknown' && (
-                        <span className="uppercase">{fix.status}</span>
-                      )}
-                      <a
-                        href={sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-mono hover:underline"
-                        style={{ color: 'var(--info)' }}
-                      >
-                        {fix.sourceRepo}
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                    {fix.loadAfter.length > 0 && (
-                      <div style={{ color: 'var(--text-muted)' }}>
-                        Load after: <span className="font-mono">{fix.loadAfter.join(', ')}</span>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      {!isInstalled ? (
-                        <button
-                          type="button"
-                          disabled={busy || !catalog?.localModsConfigured}
-                          onClick={() => void installItems([toTarget(fix)], isLocal)}
-                          className="px-2 py-1 rounded text-[11px] border cursor-pointer disabled:opacity-50"
-                          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-                        >
-                          {isLocal ? 'Install & enable' : 'Download only'}
-                        </button>
-                      ) : (
-                        fix.installStatus === 'installed_untracked' && (
-                          <button
-                            type="button"
-                            disabled={busy || !catalog?.localModsConfigured}
-                            onClick={() => void installItems([toTarget(fix)], false)}
-                            className="px-2 py-1 rounded text-[11px] border cursor-pointer disabled:opacity-50"
-                            style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-                          >
-                            Sync from {fix.sourceLabel || fix.sourceRepo}
-                          </button>
-                        )
-                      )}
-                      {fix.alternateSources?.map((alt) => (
-                        <button
-                          key={`${alt.sourceId}:${alt.folderName}`}
-                          type="button"
-                          disabled={busy || !catalog?.localModsConfigured}
-                          onClick={() =>
-                            void installItems(
-                              [{ folderName: alt.folderName, repo: alt.repo, branch: alt.branch }],
-                              false
-                            )
-                          }
-                          className="px-2 py-1 rounded text-[11px] border cursor-pointer disabled:opacity-50"
-                          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-                        >
-                          Install from {alt.sourceLabel || alt.repo}
-                        </button>
-                      ))}
-                      {isInstalled && catalogById[fix.packageIdLower] && (
-                        <button
-                          type="button"
-                          onClick={() => onInspect(fix.packageIdLower)}
-                          className="px-2 py-1 rounded text-[11px] font-medium cursor-pointer"
-                          style={{ backgroundColor: 'var(--info-bg)', color: 'var(--info)' }}
-                        >
-                          Inspect
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {filteredFixes.length > 0 && <LocalModTable
+        rows={filteredFixes} local={isLocal} busy={busy} configured={Boolean(settings.localModsPath)}
+        selected={selected} onSelect={setSelected} onInstall={installItems} onRemove={removeItems}
+        onToggle={(active, ids) => active ? onEnableMods(ids) : onDisableMods(ids)} onInspect={onInspect}
+      />}
 
       {/* Subtle footer metadata */}
       {catalog && filteredFixes.length > 0 && (
@@ -725,7 +443,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
             {!isLocal && ` · ${summary.missingForActive} missing for active mods`}
           </span>
           <div className="flex items-center gap-3">
-            {allActiveFixIds.length > 0 && (
+            {!isLocal && allActiveFixIds.length > 0 && (
               <button
                 type="button"
                 disabled={busy}
@@ -739,7 +457,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
                 Disable all active ({allActiveFixIds.length})
               </button>
             )}
-            <span>Checked {new Date(catalog.fetchedAt).toLocaleTimeString()}</span>
+            <span>Checked {new Date(isLocal ? catalog.fetchedAt : currentCatalog.checkedAt).toLocaleTimeString()}</span>
           </div>
         </div>
       )}

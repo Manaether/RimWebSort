@@ -295,7 +295,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             </a>
           )}
           <button
-            onClick={() => void api.openFolder('mod', mod.modKey)}
+            onClick={() => void api.openFolder('mod', mod.modKey).catch(err => onToast('error', err.message))}
             className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border cursor-pointer hover:brightness-110"
             style={{
               backgroundColor: 'var(--bg-elevated)',
@@ -307,7 +307,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             Folder
           </button>
           <button
-            onClick={() => void api.openAbout(mod.modKey)}
+            onClick={() => void api.openAbout(mod.modKey).catch(err => onToast('error', err.message))}
             className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border cursor-pointer hover:brightness-110"
             style={{
               backgroundColor: 'var(--bg-elevated)',

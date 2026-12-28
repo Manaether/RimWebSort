@@ -1,8 +1,9 @@
 import type { InstallReview } from '#shared';
 import { ModalShell } from '../modals/ModalShell';
 
-export function InstallReviewDialog({ rows, finish, title = 'Review compatibility fixes' }: {
+export function InstallReviewDialog({ rows, finish, title = 'Review compatibility fixes', force = false }: {
   rows: InstallReview[];
+  force?: boolean;
   finish: (ok: boolean) => void;
   title?: string;
 }) {
@@ -12,10 +13,14 @@ export function InstallReviewDialog({ rows, finish, title = 'Review compatibilit
     footer={<>
       <button className="px-3 py-2 cursor-pointer" onClick={() => finish(false)}>Cancel</button>
       <button className="px-3 py-2 rounded cursor-pointer" style={{ background: 'var(--accent)' }}
-        onClick={() => finish(true)}>Install reviewed files</button>
+        onClick={() => finish(true)}>{force ? 'Resync reviewed files' : 'Install reviewed files'}</button>
     </>}>
     <p className="text-sm mb-3">DLLs can run code with your account’s permissions when RimWorld loads them.
       A matching hash confirms the file stayed the same. Only install code from authors you trust.</p>
+    {rows.some(row => row.replacing) && <p className="text-xs mb-3 text-[var(--warning)]">
+      Close RimWorld and the dedicated server first. RimWebSort backs up each existing folder and replaces it
+      with the reviewed runtime files. Local edits and extra files remain in the backup.
+    </p>}
     {rows.map(row => <section key={row.repo + row.branch + row.folderName} className="border-t py-3 space-y-1 text-xs break-all">
       <strong>{row.replacing ? 'Replace and back up' : 'Install'} {row.folderName}</strong>
       <p>{row.repo} · {row.branch} · {row.trust}</p>

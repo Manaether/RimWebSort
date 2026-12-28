@@ -44,7 +44,7 @@ export const SortPreviewModal: React.FC<SortPreviewModalProps> = ({
     input,
     preview: await api.sortPreview(input.activeIds, input.tieBreaker, input.pinnedIds, input.disabled, signal),
   }), [input]);
-  const { report, loading, error, reload } = useReport(load);
+  const { report, loading, error, reload } = useReport(load, 'Calculating load order…');
   const preview = !loading && !error && report?.input === input ? report.preview : null;
   const pinnedCount = preview?.pinnedIds?.length ?? pinnedIds?.length ?? 0;
   const canApply = preview && (preview.moved.length > 0 || disabled.length > 0);

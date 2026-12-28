@@ -1,5 +1,5 @@
 import type { FrozenComparison, LaunchCheck, FrozenRevision, FrozenSwitch } from '#shared';
-import { request } from '../api';
+import { foreground, request } from '../api';
 
 export function checkLaunch(activeIds: string[]) {
   return request<LaunchCheck>('/api/actions/launch-check', {
@@ -8,13 +8,13 @@ export function checkLaunch(activeIds: string[]) {
 }
 
 export function compareFrozenCopy({ workshopId, frozenAt }: FrozenRevision, signal: AbortSignal) {
-  return request<FrozenComparison>('/api/actions/frozen-compare', {
+  return foreground<FrozenComparison>('Comparing frozen copy…', '/api/actions/frozen-compare', {
     method: 'POST', body: JSON.stringify({ workshopId, frozenAt }), signal,
   });
 }
 
 export function switchFrozenCopy(change: FrozenSwitch) {
-  return request<{ ok: boolean }>('/api/actions/frozen-switch', {
+  return foreground<{ ok: boolean }>('Switching mod copies…', '/api/actions/frozen-switch', {
     method: 'POST', body: JSON.stringify(change),
   });
 }

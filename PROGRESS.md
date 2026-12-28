@@ -4,6 +4,15 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
+- **MPCompat build tracking** — Compat Fixes evaluates repository test records against the latest scanned library and exports every row needing review. The catalog caches records only. File checks use a bounded, per-assessment reader. Legacy metadata, ambiguous files and pending tests stay unverified. The separate MPCompat repository owns the generated matrix and evidence history.
+  - Tested the end-to-end catalog with all 35 modules and the installed Workshop files. Thirty offered builds matched offline passes and five had pending checks. Chrome confirmed that a same-version file change updates the review filter and JSON report. Live gameplay remains a separate check.
+
+- **Bulk local mods** — Local Mods and Compat Fixes share a sortable table. Local folders without a matching source can be removed with review. Force resync refreshes each selected repository and branch during preview and checks the approved content on install. Removal uses a separate single-use review and keeps the original folders under `data/mpcompat-backups`. Tests use simulated GitHub responses and disposable folders.
+  - Typecheck and production build passed. Vitest passed 460 tests with one opt-in benchmark skipped. All 26 simulated Steam checks passed. Chrome verified filtered selection, installing and toggling two fixes, forced resync, cancelling deletion, backups and recovery.
+
+- **Action feedback** — Manual library scans and report reloads show immediate progress. Other foreground actions use a 180 ms delay. Use `runActivity` for operations or `foreground` for single requests. Keep automatic refreshes, autosaves and polling on the silent request path. Browser fixtures hold requests open to check loading, duplicate clicks and recovery.
+  - Typecheck and production build passed. Vitest passed 447 tests with the opt-in benchmark skipped. All 26 simulated Steam tests passed. Chrome verified Rescan failure and retry, dependency graph refresh, DLL scanning and XML import with disposable data.
+
 - **List subscriptions** — Mod Lists previews missing Workshop items before subscribing. XML exports include source hints for recipients without a RimSort database. Plain lists use unique database or dependency matches. The browser test uses a simulated Steam account.
 
 - **Firefox** — Reproduced 403 responses during diagnostics and DLL scans. Local requests now send the loopback origin with a root-only referrer. The server still rejects null and foreign origins. The Windows build runs the browser fixture in Chrome and Firefox.

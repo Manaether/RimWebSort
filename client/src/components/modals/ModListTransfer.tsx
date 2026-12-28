@@ -11,9 +11,12 @@ const labels: Record<ExportFormat, string> = {
   text: 'Plain Text',
 };
 
-type Props = Pick<ModListsModalProps, 'activeIds' | 'modLists' | 'onUpdateLists' | 'onToast'>;
+type Props = Pick<ModListsModalProps, 'activeIds' | 'modLists' | 'onUpdateLists' | 'onToast'> & {
+  busy: boolean;
+  runWrite: (operation: () => Promise<void>) => Promise<void>;
+};
 
-export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast }: Props) {
+export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, busy, runWrite }: Props) {
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [importXmlText, setImportXmlText] = useState('');
@@ -21,7 +24,7 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast }:
   const [showImportXml, setShowImportXml] = useState(false);
   const [exportOutput, setExportOutput] = useState<string | null>(null);
 
-  const handleSaveCurrent = async () => {
+  const handleSaveCurrent = () => runWrite(async () => {
     if (!newName.trim()) return;
     const created = await api.createModList({
       name: newName.trim(),
@@ -33,44 +36,33 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast }:
     setNewName('');
     setNewDesc('');
     onToast('success', `Saved mod list "${created.name}"`);
-  };
+  });
 
-  const handleImportRimSort = async () => {
+  const handleImportRimSort = () => runWrite(async () => {
     const res = await api.importRimSortLists();
     onUpdateLists(res.lists);
     onToast('success', `Imported ${res.importedCount} RimSort mod list(s) (${res.addedCount} new)`);
-  };
+  });
 
-  const handleImportXml = async () => {
+  const handleImportXml = () => runWrite(async () => {
     if (!importXmlName.trim() || !importXmlText.trim()) return;
-    try {
-      const created = await api.importXmlList(importXmlName.trim(), importXmlText);
-      onUpdateLists([created, ...modLists]);
-      setShowImportXml(false);
-      setImportXmlName('');
-      setImportXmlText('');
-      onToast('success', `Imported XML list "${created.name}" (${created.activeMods.length} mods)`);
-    } catch (err) {
-      onToast('error', (err as Error).message);
-    }
-  };
+    const created = await api.importXmlList(importXmlName.trim(), importXmlText);
+    onUpdateLists([created, ...modLists]);
+    setShowImportXml(false);
+    setImportXmlName('');
+    setImportXmlText('');
+    onToast('success', `Imported XML list "${created.name}" (${created.activeMods.length} mods)`);
+  });
 
-  const handleExport = async (
-    format: ExportFormat,
-    ids: string[],
-    name: string
-  ) => {
-    try {
-      const res = await api.exportModList(format, ids, name);
-      setExportOutput(res.content);
-    } catch (error) {
-      onToast('error', (error as Error).message);
-    }
-  };
+  const handleExport = (format: ExportFormat) => runWrite(async () => {
+    const res = await api.exportModList(format, activeIds, 'Current Active Mods');
+    setExportOutput(res.content);
+  });
 
   return (
     <>
-      <div
+      <fieldset
+        disabled={busy}
         className="rounded-lg border p-3 space-y-2"
         style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
@@ -121,10 +113,11 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast }:
             Save List
           </button>
         </div>
-      </div>
+      </fieldset>
 
       {showImportXml && (
-        <div
+        <fieldset
+          disabled={busy}
           className="rounded-lg border p-3 space-y-2"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
         >
@@ -160,7 +153,7 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast }:
               Import
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       <div className="flex flex-wrap items-center gap-1.5">
@@ -168,7 +161,8 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast }:
         {EXPORT_FORMATS.map(fmt => (
           <button
             key={fmt}
-            onClick={() => void handleExport(fmt, activeIds, 'Current Active Mods')}
+            disabled={busy}
+            onClick={() => void handleExport(fmt)}
             className="px-2 py-1 rounded border cursor-pointer hover:brightness-110"
             style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
           >

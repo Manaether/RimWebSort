@@ -15,7 +15,7 @@ function rowTotal(row: StorageRow) {
 }
 
 export function StoragePanel() {
-  const { report, loading, error, reload } = useReport(api.storage);
+  const { report, loading, error, reload } = useReport(api.storage, 'Scanning mod storage…');
   const [query, setQuery] = useState('');
 
   const rows = useMemo(() => [...(report?.mods ?? [])].sort((a, b) => rowTotal(b) - rowTotal(a)), [report]);

@@ -1,3 +1,4 @@
+import { runActivity } from '../../services/activity';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Plus, Upload } from 'lucide-react';
 import type { PortableProfile, ProfilePreview, ProfileSummary } from '#shared';
@@ -34,11 +35,11 @@ export function ProfilesModal({
     return () => controller.abort();
   }, []);
 
-  async function run(task: () => Promise<void>) {
+  async function run(label: string, task: () => Promise<void>) {
     setError('');
     setBusy(true);
     try {
-      await task();
+      await runActivity(label, task);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Profile operation failed.');
     } finally {
@@ -110,7 +111,7 @@ export function ProfilesModal({
       onClose={() => { if (!busy) onClose(); }}
       footer={review && <>
         <button className="tool-button outlined" disabled={busy} onClick={() => { setReview(null); setError(''); }}>Back</button>
-        <button className="tool-button primary" disabled={busy} onClick={() => run(confirmReview)}>{review.action}</button>
+        <button className="tool-button primary" disabled={busy} onClick={() => run(review.action === 'Switch profile' ? 'Switching profiles…' : 'Saving profile…', confirmReview)}>{review.action}</button>
       </>}
     >
       <div className="space-y-3 text-xs">
@@ -137,7 +138,7 @@ export function ProfilesModal({
           </p>
           <form className="flex flex-wrap gap-2" onSubmit={event => {
             event.preventDefault();
-            if (!loading && !busy && name.trim()) void run(() => saveProfile());
+            if (!loading && !busy && name.trim()) void run('Saving profile…', () => saveProfile());
           }}>
             <input
               className="min-w-32 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-1.5"
@@ -150,7 +151,7 @@ export function ProfilesModal({
             <input type="file" ref={fileInput} hidden accept=".json,application/json" onChange={event => {
               const file = event.target.files?.[0];
               event.target.value = '';
-              if (file) void run(() => readImport(file));
+              if (file) void run('Reading profile…', () => readImport(file));
             }} />
             <button type="button" className="tool-button outlined" disabled={loading || busy} onClick={() => fileInput.current?.click()}>
               <Upload size={14} /> Import
@@ -168,14 +169,14 @@ export function ProfilesModal({
                   Mods {profile.modCount} · Settings files {profile.settingsCount} · {new Date(profile.updatedAt).toLocaleString()}
                 </p>
               </div>
-              <button className="tool-button" disabled={busy} onClick={() => run(() => exportProfile(profile.id))}>
+              <button className="tool-button" disabled={busy} onClick={() => run('Exporting profile…', () => exportProfile(profile.id))}>
                 <Download size={14} /> Export
               </button>
               {!profile.recovery && <button className="tool-button outlined" disabled={busy} onClick={() => {
                 setError('');
                 setReview({ action: 'Update profile', profile });
               }}>Update</button>}
-              <button className="tool-button outlined" disabled={busy} onClick={() => run(() => previewSwitch(profile))}>
+              <button className="tool-button outlined" disabled={busy} onClick={() => run('Comparing profiles…', () => previewSwitch(profile))}>
                 Preview switch
               </button>
             </div>

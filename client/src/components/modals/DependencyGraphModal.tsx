@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Eye,
@@ -7,7 +7,7 @@ import {
   Network,
   RefreshCw,
 } from 'lucide-react';
-import type { DependencyGraphResponse } from '#shared';
+import { useReport } from '../../hooks/useReport';
 import { api } from '../../api';
 import {
   computeLayers,
@@ -40,9 +40,6 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
   onClose,
   onInspect,
 }) => {
-  const [graph, setGraph] = useState<DependencyGraphResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
   const [query, setQuery] = useState('');
   const [focusMode, setFocusMode] = useState(Boolean(evidence));
   const [hidden, setHidden] = useState<Set<number>>(() => new Set());
@@ -53,24 +50,12 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
     return next;
   });
 
-  // Refetch whenever the active set changes; reloading on demand via reloadKey.
+  // Refetch only on changes to the active order or an explicit reload.
   const activeKey = activeIds.join('\u0000');
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    api
-      .dependencyGraph(activeIds)
-      .then((result) => {
-        if (!cancelled) setGraph(result);
-      })
-      .catch((err: Error) => {
-        if (!cancelled) setError(err.message);
-      });
-    return () => {
-      cancelled = true;
-    };
+  const loadGraph = useCallback((signal: AbortSignal) => api.dependencyGraph(activeIds, signal),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadKey, activeKey]);
+    [activeKey]);
+  const { report: graph, error, loading, reload } = useReport(loadGraph, 'Rebuilding dependency graph…');
 
   // focusIds arrives as a fresh array from the dashboard each render; keying
   // the memo on content stops the canvas from resetting its view every time
@@ -135,7 +120,7 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{error}</p>
           <button
             type="button"
-            onClick={() => setReloadKey((k) => k + 1)}
+            onClick={reload}
             className="rounded-md border px-3 py-1.5 text-xs font-medium"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
@@ -200,7 +185,9 @@ export const DependencyGraphModal: React.FC<DependencyGraphModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setReloadKey((k) => k + 1)}
+              onClick={reload}
+              disabled={loading}
+              aria-label="Refresh dependency graph"
               className="rounded-md border px-3 py-1.5 text-xs font-medium"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
             >

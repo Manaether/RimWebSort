@@ -28,7 +28,7 @@ export function PlayerSyncPanel({
 }) {
   const {
     report: ownManifest, loading: ownManifestLoading, error: ownManifestError, reload: loadOwnManifest,
-  } = useReport(visible ? api.getMultiplayerManifest : null);
+  } = useReport(visible ? api.getMultiplayerManifest : null, 'Refreshing multiplayer manifest…');
   const [partnerText, setPartnerText] = useState('');
   const [partnerError, setPartnerError] = useState<string | null>(null);
   const [partner, setPartner] = useState<MultiplayerManifest | null>(null);

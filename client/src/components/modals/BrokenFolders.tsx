@@ -7,6 +7,7 @@ type Props = Pick<IssuesDrawerProps, 'brokenFolders' | 'onToast' | 'onRefresh'>;
 
 export function BrokenFolders({ brokenFolders, onToast, onRefresh }: Props) {
   const [confirmBrokenPath, setConfirmBrokenPath] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   return (
     <div className="space-y-1.5">
@@ -26,7 +27,7 @@ export function BrokenFolders({ brokenFolders, onToast, onRefresh }: Props) {
             </div>
           </div>
           {(b.source === 'local' || (b.source === 'workshop' && /^\d+$/.test(b.folderName))) && (
-            <div className="shrink-0 flex items-center gap-1.5">
+            <fieldset disabled={deleting} className="shrink-0 flex items-center gap-1.5">
               {confirmBrokenPath === b.path ? (
                 <>
                   <button
@@ -39,6 +40,7 @@ export function BrokenFolders({ brokenFolders, onToast, onRefresh }: Props) {
                   <button
                     onClick={async () => {
                       if (b.source === 'official') return;
+                      setDeleting(true);
                       try {
                         await api.deleteMod({
                           source: b.source,
@@ -49,6 +51,8 @@ export function BrokenFolders({ brokenFolders, onToast, onRefresh }: Props) {
                         if (onRefresh) await onRefresh();
                       } catch (err) {
                         onToast('error', (err as Error).message);
+                      } finally {
+                        setDeleting(false);
                       }
                     }}
                     className="px-2 py-1 rounded text-[11px] font-semibold cursor-pointer"
@@ -67,7 +71,7 @@ export function BrokenFolders({ brokenFolders, onToast, onRefresh }: Props) {
                   Delete Folder
                 </button>
               )}
-            </div>
+            </fieldset>
           )}
         </div>
       ))}

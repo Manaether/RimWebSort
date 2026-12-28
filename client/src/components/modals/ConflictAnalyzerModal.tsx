@@ -26,7 +26,7 @@ export function ConflictAnalyzerModal({
   // A library refresh can change content without changing the draft.
   const scan = useCallback((signal: AbortSignal) =>
     api.contentConflicts(activeIds, signal), [activeIds, catalogById]);
-  const { report, loading, error, reload } = useReport(scan);
+  const { report, loading, error, reload } = useReport(scan, 'Scanning for mod conflicts…');
   const [filter, setFilter] = useState<ConflictFilter>({
     kind: 'all', query: '', focusId: initialFocusId, showDismissed: false,
   });

@@ -107,7 +107,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
   onRefresh,
   onClose,
 }) => {
-  const { report, loading, error: reportError, reload } = useReport(api.getModUpdates);
+  const { report, loading, error: reportError, reload } = useReport(api.getModUpdates, 'Checking mod updates…');
   const [rescanning, setRescanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const error = scanError || reportError;

@@ -1,3 +1,4 @@
+import { usePendingAction } from '../../hooks/usePendingAction';
 import { LAUNCH_MODES, STEAM_APP_ID, type LaunchMode } from '#shared';
 import React, { useState } from 'react';
 import { FolderOpen, Save } from 'lucide-react';
@@ -18,36 +19,36 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheckout, onSaved, onOpenAppUpdate, onClose }) => {
   const [form, setForm] = useState<AppSettings>(settings);
-  const [saving, setSaving] = useState(false);
+  const { busy, error, run, isPending } = usePendingAction();
 
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      const saved = await api.saveSettings(form);
-      await onSaved(saved);
-      onClose();
-    } finally {
-      setSaving(false);
-    }
+  const requestClose = () => {
+    if (!isPending()) onClose();
   };
+
+  const handleSave = () => run('Could not save settings and rescan.', async () => {
+    const saved = await api.saveSettings(form);
+    await onSaved(saved);
+    onClose();
+  });
 
   return (
     <ModalShell
       title="Settings & Paths"
       subtitle="Auto-detected RimWorld, Steam Workshop, and RimSort paths."
       maxWidth="max-w-2xl"
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
           <button
-            onClick={onClose}
+            disabled={busy}
+            onClick={requestClose}
             className="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
             style={{ borderColor: 'var(--border-strong)' }}
           >
             Cancel
           </button>
           <button
-            disabled={saving}
+            disabled={busy}
             onClick={() => void handleSave()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
@@ -58,7 +59,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheck
         </>
       }
     >
-      <div className="space-y-3 text-xs">
+      {error && <p role="alert" className="mb-3 text-xs text-[var(--danger)]">{error}</p>}
+      <fieldset disabled={busy} className="space-y-3 text-xs">
         <SecurityPanel />
         <Field
           label="RimWorld Install Path"
@@ -175,7 +177,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheck
           ).map(([kind, label]) => (
             <button
               key={kind}
-              onClick={() => void api.openFolder(kind)}
+              onClick={() => void run(`Could not open ${label}.`, () => api.openFolder(kind))}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer"
               style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
             >
@@ -184,7 +186,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, gitCheck
             </button>
           ))}
         </div>
-      </div>
+      </fieldset>
     </ModalShell>
   );
 };

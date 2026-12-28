@@ -1,3 +1,4 @@
+import { runActivity } from '../../services/activity';
 import { useEffect, useState } from 'react';
 import { compareHashes, type DllScan, type SecurityOverview } from '#shared';
 import { request } from '../../api';
@@ -8,21 +9,21 @@ export function SecurityPanel() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [diff, setDiff] = useState<ReturnType<typeof compareHashes>>();
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: () => Promise<void>, label?: string) => {
     setBusy(true);
     setMessage('');
-    try { await fn(); } catch (error) { setMessage((error as Error).message); }
+    try { await (label ? runActivity(label, fn) : fn()); } catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
   };
   const refresh = (body?: object) => run(async () => {
     setState(await request<SecurityOverview>('/api/security', body && { method: 'PUT', body: JSON.stringify(body) }));
-  });
+  }, body ? 'Saving repository settings…' : undefined);
   useEffect(() => { void refresh(); }, []);
   const check = (full: boolean, accept?: string) => run(async () => {
     setDiff(undefined);
     setScan(await request<DllScan>('/api/security/scan', { method: 'POST', body: JSON.stringify({ full, accept }) }));
     if (accept) setState(await request<SecurityOverview>('/api/security'));
-  });
+  }, accept ? 'Updating DLL baseline…' : 'Scanning installed DLLs…');
   const button = 'border rounded px-2 py-1 cursor-pointer disabled:opacity-50';
   return <details className="rounded border p-3" style={{ borderColor: 'var(--border-strong)' }}>
     <summary className="cursor-pointer font-semibold">Security · repositories, DLLs and local activity</summary>

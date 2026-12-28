@@ -6,6 +6,12 @@ The [security checklist](SECURITY_ROADMAP.md) covers the cross-cutting localhost
 
 ### Additional workflows
 
+- [x] **MPCompat build tracking** builds on the GitHub catalog and library scanner. Compare patch, target, game and ColonyTogether builds on rescan. Check identical version labels with changed DLLs, historical matches, multiple installed copies, missing evidence, separate offline/live outcomes and JSON export. Keep install actions independent of the result.
+
+- [x] **Bulk local mod management** supports filtered table selection in Local Mods and Compat Fixes, fresh reviewed GitHub downloads and recoverable local removal. Verify cancellation, mixed source eligibility, stale reviews, backups and Workshop isolation.
+
+- [x] **Action feedback** shows progress for manual rescans and slow user actions. Verify retry after failure, simultaneous operations, cancellation and quiet background polling.
+
 - [x] **Local Mods from GitHub** shares the repository manager and reviewed installer with **Multiplayer → Compat Fixes**. Supports root mods, collections of top-level mod folders, independent source priorities and optional GitHub CLI access. Acceptance covers source isolation, keeping installed files after source removal and reviewing pinned files before installation.
 
 ## Resume after reset

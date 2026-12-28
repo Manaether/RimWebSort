@@ -595,13 +595,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           </select>
         )}
 
-        <button type="button" className="tool-button outlined" disabled={refreshing}
+        <button type="button" className="tool-button outlined" disabled={refreshing} aria-busy={refreshing}
           onClick={async () => {
             setRefreshing(true);
             try { await onRefresh(); } finally { setRefreshing(false); }
           }}
           title="Rescan mods and databases" aria-label="Rescan mods and databases">
-          <RefreshCw className={refreshing ? 'animate-spin' : ''} size={14} />
+          <RefreshCw className={refreshing ? 'motion-safe:animate-spin' : ''} size={14} />
           <span className="hidden xl:inline">{refreshing ? 'Scanning' : 'Rescan'}</span>
         </button>
       </div>

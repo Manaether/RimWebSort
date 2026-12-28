@@ -7,6 +7,7 @@ import { useModManager } from './hooks/useModManager';
 import { TopBar, type WorkspaceView } from './components/TopBar';
 import { FilterBar } from './components/FilterBar';
 import { DualModWorkspace } from './components/DualModWorkspace';
+import { ActivityCard, ActivityPopup } from './components/ActivityPopup';
 import { DownloadQueueProvider } from './hooks/DownloadQueueProvider';
 import { isWorkshopTab } from './components/WorkshopNavigation';
 import type { GraphEvidence } from './components/modals/DependencyGraphModal';
@@ -127,7 +128,7 @@ const Workspace: React.FC = () => {
   if (mgr.loading) {
     return (
       <div className="h-full flex items-center justify-center text-sm" style={{ color: 'var(--text-secondary)' }}>
-        Scanning RimWorld installation, Workshop mods, and RimSort databases...
+        <ActivityCard label="Scanning RimWorld, Workshop mods and RimSort databases…" />
       </div>
     );
   }
@@ -186,6 +187,7 @@ const Workspace: React.FC = () => {
       return;
     }
     try {
+      setModal({ kind: 'waiting', message: 'Launching RimWorld…' });
       await api.launchGame(check.savedToken);
       mgr.showToast('success', 'Launched RimWorld');
     } catch (error) {
@@ -223,6 +225,7 @@ const Workspace: React.FC = () => {
   };
 
   const catalogWorkspaceProps = {
+    mods: mgr.mods,
     activeIds: mgr.activeIds,
     catalogById: mgr.catalogById,
     onSettingsSaved: mgr.setSettings,
@@ -458,8 +461,8 @@ const Workspace: React.FC = () => {
         )}
 
         {modal?.kind === 'waiting' && (
-          <div className="fixed inset-0 z-50 grid place-items-center bg-black/65 text-sm text-white" role="status">
-            {modal.message}
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/65">
+            <ActivityCard label={modal.message} />
           </div>
         )}
         {modal?.kind === 'profiles' && <ProfilesModal {...restoreProps} profileId={mgr.playthroughId} />}
@@ -689,9 +692,11 @@ const Workspace: React.FC = () => {
         )}
       </ModalBoundary>
 
+      {modal?.kind !== 'waiting' && <ActivityPopup />}
       {mgr.toast && (
         <div
-          className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg border text-xs font-medium shadow-xl"
+          role={mgr.toast.kind === 'error' ? 'alert' : 'status'}
+          className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] px-3.5 py-2 rounded-lg border text-xs font-medium shadow-xl"
           style={{
             backgroundColor: 'var(--bg-elevated)',
             borderColor:

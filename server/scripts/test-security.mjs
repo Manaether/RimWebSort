@@ -2,6 +2,7 @@
 import { chromium, firefox } from 'playwright-core';
 import express from 'express';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -30,6 +31,7 @@ try {
     useRimSortDbs: false, autoUpdateApp: false,
   };
   fs.writeFileSync(settings.configPath, '<ModsConfigData><version>1.7</version><activeMods/></ModsConfigData>');
+  fs.writeFileSync(path.join(settings.rimWorldPath, 'Version.txt'), '1.7.5041 rev1065');
   fs.writeFileSync(path.join(settings.localModsPath, 'fixture.dll'), 'fixture');
   store.saveSettings(settings);
 
@@ -74,9 +76,45 @@ try {
   await tab.waitForSelector(settingsButton);
   if (new URL(tab.url()).hash) throw Error('Launch fragment remained in the address bar.');
   await tab.reload();
+  // Hold real clicks open until the UI acknowledges them. No fixed sleeps or
+  // dependence on how quickly the small fixture scans on this machine.
+  async function checkActivity(page, path, button, label, failure) {
+    // Let the initial report finish before intercepting its manual refresh.
+    await button.waitFor();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const endpoint = url.origin + '/api/' + path;
+    await page.route(endpoint, async route => {
+      await gate;
+      if (failure) await route.fulfill({ status: 500, json: { error: failure } });
+      else await route.continue();
+    }, { times: 1 });
+    const popup = page.getByRole('status').filter({ hasText: label });
+    try {
+      await button.click();
+      await popup.locator('svg').waitFor();
+      if (path === 'refresh' && !failure && await page.getByText('Test scan failed').isVisible())
+        throw Error('Retry still shows the previous scan error.');
+      if (!await button.isDisabled()) throw Error('Action allowed a duplicate click: ' + label);
+    } finally {
+      release();
+    }
+    await popup.waitFor({ state: 'hidden' });
+    if (failure) await page.getByRole('alert').filter({ hasText: failure }).waitFor();
+  }
+  const rescan = tab.getByRole('button', { name: 'Rescan mods and databases' });
+  await checkActivity(tab, 'refresh', rescan, 'Rescanning mods and databases', 'Test scan failed');
+  await checkActivity(tab, 'refresh', rescan, 'Rescanning mods and databases');
+  await tab.getByText(/Rescanned \d+ mods from disk/).waitFor();
+  console.log('Rescan progress, error recovery and retry passed.');
+  await tab.getByRole('button', { name: 'Diagnostics', exact: true }).click();
+  await tab.getByText('Dependency graph', { exact: true }).click();
+  await checkActivity(tab, 'dependency-graph',
+    tab.getByRole('button', { name: 'Refresh dependency graph' }), 'Rebuilding dependency graph');
+  await tab.keyboard.press('Escape');
   await tab.click(settingsButton);
   await tab.locator('summary').filter({ hasText: 'Security' }).first().click();
-  await tab.getByText('Full scan', { exact: true }).click();
+  await checkActivity(tab, 'security/scan', tab.getByText('Full scan', { exact: true }), 'Scanning installed DLLs');
   await tab.getByText(/1 DLLs?/).first().waitFor();
   console.log('Launch, fragment removal, refresh and scan passed.');
   const second = await profile.newPage();
@@ -92,7 +130,8 @@ try {
     '<ModsConfigData><activeMods><li>already.subscribed</li><li>new.item</li><li>local.only</li></activeMods>' +
     '<!-- RimWebSort:workshop 111 already.subscribed --><!-- RimWebSort:workshop 222 new.item -->' +
     '<!-- RimWebSort:workshop local local.only --></ModsConfigData>');
-  await second.getByRole('button', { name: 'Import', exact: true }).click();
+  await checkActivity(second, 'modlists/import-xml',
+    second.getByRole('button', { name: 'Import', exact: true }), 'Importing mod list');
   await second.getByRole('button', { name: 'Subscribe missing Workshop mods' }).click();
   await second.getByText('1 already subscribed.', { exact: false }).waitFor();
   await second.getByText('Skipped (1)', { exact: true }).waitFor();
@@ -106,6 +145,9 @@ try {
 
   // Exercise the real settings, catalog and review routes without contacting GitHub.
   const originalFetch = globalThis.fetch;
+  const spare = path.join(settings.localModsPath, 'Spare', 'About', 'About.xml');
+  fs.mkdirSync(path.dirname(spare), { recursive: true });
+  fs.writeFileSync(spare, '<ModMetaData><name>Spare mod</name><packageId>sample.spare</packageId></ModMetaData>');
   const commit = 'a'.repeat(40);
   const github = new Map([
     ['https://api.github.com/repos/Example/Mods/commits/main', JSON.stringify({ sha: commit })],
@@ -132,16 +174,119 @@ try {
     await second.getByRole('button', { name: 'Install reviewed files' }).click();
     await second.getByLabel('Toggle Test local mod').waitFor();
     if (!fs.existsSync(installed)) throw Error('The local mod was not installed.');
+    const table = second.getByRole('table', { name: 'Local mods' });
+    const selectAll = table.getByRole('checkbox', { name: 'Select all visible mods' });
+    const search = second.getByLabel('Search GitHub mods');
+    await table.getByText('Spare mod', { exact: true }).waitFor();
+    await table.getByLabel('Select Spare mod').check();
+    await second.getByRole('button', { name: 'Delete local files (1)' }).waitFor();
+    if (!await second.getByRole('button', { name: 'Force resync (0)' }).isDisabled())
+      throw Error('A local-only mod could be resynced from GitHub.');
+    await search.fill('sample.local');
+    await selectAll.check();
+    await second.getByRole('button', { name: 'Delete local files (1)' }).waitFor();
+    const original = fs.readFileSync(installed, 'utf8');
+    fs.appendFileSync(installed, '\r\n');
+    await second.getByRole('button', { name: 'Force resync (1)' }).click();
+    await second.getByText('Review force resync').waitFor();
+    if (fs.readFileSync(installed, 'utf8') === original) throw Error('Resync wrote before approval.');
+    await second.getByRole('button', { name: 'Resync reviewed files' }).click();
+    await second.getByText('Resynced · 1 of 1').waitFor();
+    if (fs.readFileSync(installed, 'utf8') !== original || !fs.existsSync(spare))
+      throw Error('Force resync did not restore exactly the selected files.');
+    await search.fill('');
+    await table.getByText('Spare mod', { exact: true }).waitFor();
+    console.log('Filtered local selection and reviewed force resync passed.');
     await second.getByRole('tab', { name: 'Multiplayer' }).click();
     await second.getByRole('button', { name: 'Sources (0/1)' }).click();
     await second.getByText('Example/Compat@main').waitFor();
     await second.getByRole('tab', { name: 'Local Mods' }).click();
     await second.getByRole('button', { name: 'Sources (1/1)' }).click();
     await second.getByLabel('Remove Example/Mods').click();
+    await second.getByRole('button', { name: 'Sources (0/0)' }).click();
     await second.getByText('Add a GitHub repository').waitFor();
     if (store.getSettings().localModRepos.length || store.getSettings().mpCompatRepos[0].repo !== 'Example/Compat'
         || !fs.existsSync(installed)) throw Error('Removing the source changed unrelated data.');
     console.log('Local source, review, install and MPCompat separation passed.');
+    await selectAll.check();
+    const remove = second.getByRole('button', { name: 'Delete local files (2)' });
+    await remove.click();
+    await second.getByText('Delete local files?', { exact: true }).waitFor();
+    await second.getByRole('button', { name: 'Cancel', exact: true }).click();
+    if (!fs.existsSync(installed) || !fs.existsSync(spare)) throw Error('Cancellation removed a local copy.');
+    await remove.click();
+    const removed = second.waitForResponse(r => r.url() === url.origin + '/api/multiplayer/compat-fixes/remove');
+    await second.getByRole('button', { name: 'Move to backup (2)' }).click();
+    const { backupRoot } = await (await removed).json();
+    await second.getByText('Moved to backup · 2 of 2').waitFor();
+    await table.waitFor({ state: 'hidden' });
+    if (fs.existsSync(installed) || fs.existsSync(spare) ||
+        fs.readFileSync(path.join(backupRoot, 'Mods', 'About', 'About.xml'), 'utf8') !== original ||
+        !fs.existsSync(path.join(backupRoot, 'Spare', 'About', 'About.xml')))
+      throw Error('Reviewed local folders were not preserved in the recovery directory.');
+    console.log('Bulk removal, cancellation and recovery checks passed.');
+    // Both tables use the same selection logic, with independent GitHub sources.
+    const fixes = ['Animals', 'Research', 'Wildlife'];
+    const target = path.join(settings.workshopPath, '123456789');
+    const definition = path.join(target, 'Defs', 'Wildlife.xml');
+    fs.mkdirSync(path.join(target, 'About'), { recursive: true });
+    fs.mkdirSync(path.dirname(definition), { recursive: true });
+    fs.writeFileSync(path.join(target, 'About', 'About.xml'),
+      '<ModMetaData><name>Test wildlife</name><packageId>sample.target</packageId><modVersion>2.0</modVersion></ModMetaData>');
+    fs.writeFileSync(definition, '<Defs/>');
+    const hash = createHash('sha256').update('<Defs/>').digest('hex');
+    const evidence = { patchVersion: '1.0', rimworld: '1.7.5041 rev1065', offline: 'passed', live: 'pending',
+      patchFiles: [{ path: 'Patches/Test.xml', sha256: hash }],
+      targets: [{ packageId: 'sample.target', version: '2.0', files: [{ path: 'Defs/Wildlife.xml', sha256: hash }] }] };
+    github.set(`https://raw.githubusercontent.com/Example/Compat/${commit}/MPCompat_Wildlife/compat.json`,
+      JSON.stringify({ testedAgainst: evidence }));
+    github.set('https://api.github.com/repos/Example/Compat/commits/main', JSON.stringify({ sha: commit }));
+    github.set(`https://api.github.com/repos/Example/Compat/git/trees/${commit}?recursive=1`,
+      JSON.stringify({ tree: fixes.flatMap(name => [
+        { path: 'MPCompat_' + name, type: 'tree', sha: commit },
+        { path: 'MPCompat_' + name + '/About/About.xml', type: 'blob', mode: '100644', sha: commit },
+        ...(name === 'Wildlife' ? [{ path: 'MPCompat_Wildlife/compat.json', type: 'blob', mode: '100644', sha: commit }] : []),
+      ]) }));
+    for (const name of fixes) {
+      github.set(`https://raw.githubusercontent.com/Example/Compat/${commit}/MPCompat_${name}/About/About.xml`,
+        `<ModMetaData><name>${name} bridge</name><packageId>sample.${name.toLowerCase()}</packageId><modVersion>1.0</modVersion></ModMetaData>`);
+    }
+    await second.getByRole('tab', { name: 'Multiplayer' }).click();
+    await second.getByRole('button', { name: 'Sources (0/1)' }).click();
+    await second.getByRole('switch', { name: 'Enable Example/Compat' }).click();
+    const compat = second.getByRole('table', { name: 'Compatibility fixes' });
+    await compat.getByLabel('Select Animals bridge').check();
+    await compat.getByLabel('Select Research bridge').check();
+    if (!await compat.getByLabel('Select all visible mods').evaluate(el => el.indeterminate))
+      throw Error('Partial selection was not shown.');
+    await second.getByRole('button', { name: 'Install (2)' }).click();
+    await second.getByRole('button', { name: 'Install reviewed files' }).click();
+    await compat.getByLabel('Toggle Research bridge').waitFor();
+    await compat.getByText('Verified', { exact: true }).waitFor();
+    await compat.getByRole('button', { name: /Wildlife bridge/ }).click();
+    await compat.getByText('Live multiplayer · Pending').waitFor();
+    await second.getByRole('button', { name: 'Needs review (2)' }).click();
+    if (await compat.getByText('Wildlife bridge').count()) throw Error('Verified fix included for review.');
+    // The following force resync refreshes the library with the same version but changed target bytes.
+    fs.writeFileSync(definition, '<Defs> </Defs>');
+    await second.getByRole('button', { name: 'Installed (2)', exact: true }).click();
+    await compat.getByLabel('Select all visible mods').check();
+    await second.getByRole('button', { name: 'Enable (2)', exact: true }).click();
+    await second.getByRole('button', { name: 'Disable (2)', exact: true }).click();
+    await second.getByRole('button', { name: 'Force resync (2)' }).click();
+    await second.getByRole('button', { name: 'Resync reviewed files' }).click();
+    await second.getByText('Resynced · 2 of 2').waitFor();
+    await second.getByRole('button', { name: 'Needs review (3)' }).click();
+    await compat.getByText('Untested update', { exact: true }).waitFor();
+    const downloaded = second.waitForEvent('download');
+    await second.getByRole('button', { name: 'Revalidation report' }).click();
+    const report = JSON.parse(fs.readFileSync(await (await downloaded).path(), 'utf8'));
+    if (!report.fixes.some(row => row.packageId === 'sample.wildlife' && row.status === 'untested_update')
+        || JSON.stringify(report).includes(root)) throw Error('Incorrect compatibility review report.');
+    console.log('Build verification, rescan, review filter and JSON report passed.');
+    if (fs.existsSync(path.join(settings.localModsPath, 'MPCompat_Wildlife')))
+      throw Error('An unselected compatibility fix was installed.');
+    console.log('Multiplayer table multi-install and force resync passed.');
   } finally {
     globalThis.fetch = originalFetch;
   }

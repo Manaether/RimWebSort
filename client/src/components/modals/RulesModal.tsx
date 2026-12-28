@@ -1,3 +1,4 @@
+import { usePendingAction } from '../../hooks/usePendingAction';
 import { addRule, RULE_OPTIONS, RULE_LABELS, type RuleOption } from '../../utils/modRules';
 import React, { useState } from 'react';
 import { Trash2 } from 'lucide-react';
@@ -19,6 +20,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
   onSaveUserRules,
   onClose,
 }) => {
+  const { busy, error, run } = usePendingAction();
   const [sourceMod, setSourceMod] = useState('');
   const [direction, setDirection] = useState<RuleOption>(
     'loadAfter'
@@ -57,6 +59,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
       }
     >
       <div className="space-y-4 text-xs">
+        {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
         {rimSortDbStatus && (
           <div
             className="rounded-lg border p-3 space-y-2"
@@ -118,7 +121,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
               />
             )}
             <button
-              onClick={() => void handleAddRule()}
+              disabled={busy} onClick={() => void run('Could not save rules.', handleAddRule)}
               className="px-3 py-1.5 rounded font-semibold cursor-pointer"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
@@ -155,7 +158,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                   </div>
                 </div>
                 <button
-                  onClick={() => void deleteModRule(id)}
+                  disabled={busy} onClick={() => void run('Could not save rules.', () => deleteModRule(id))}
                   className="p-1.5 rounded border cursor-pointer"
                   style={{ borderColor: 'var(--border-subtle)', color: 'var(--danger)' }}
                 >

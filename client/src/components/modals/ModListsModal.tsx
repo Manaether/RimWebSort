@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Copy,
@@ -56,6 +56,8 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [subscribing, setSubscribing] = useState(false);
+  const pendingWrite = useRef(false);
+  const [writing, setWriting] = useState(false);
   const [editName, setEditName] = useState('');
   const [baseCompareId, setBaseCompareId] = useState<string>(DRAFT_LIST_ID);
   const [targetCompareId, setTargetCompareId] = useState<string>('');
@@ -65,13 +67,31 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
   const [selectedReplace, setSelectedReplace] = useState<Set<string>>(() => new Set());
   const [adoptTargetOrder, setAdoptTargetOrder] = useState(false);
 
-  const handleOverwrite = async (list: ModListEntry) => {
+  const runWrite = async (operation: () => Promise<void>) => {
+    if (pendingWrite.current || subscribing) return;
+    pendingWrite.current = true;
+    setWriting(true);
+    try {
+      await operation();
+    } catch (error) {
+      onToast('error', (error as Error).message);
+    } finally {
+      pendingWrite.current = false;
+      setWriting(false);
+    }
+  };
+  const busy = writing || subscribing;
+  const requestClose = () => {
+    if (!pendingWrite.current && !subscribing) onClose();
+  };
+
+  const handleOverwrite = (list: ModListEntry) => runWrite(async () => {
     const updated = await api.updateModList(list.id, { activeMods: activeIds });
     onUpdateLists(modLists.map((l) => (l.id === list.id ? updated : l)));
     onToast('success', `Overwrote "${list.name}" with current ${activeIds.length} active mods`);
-  };
+  });
 
-  const handleDuplicate = async (list: ModListEntry) => {
+  const handleDuplicate = (list: ModListEntry) => runWrite(async () => {
     const created = await api.createModList({
       name: `${list.name} (Copy)`,
       description: list.description,
@@ -79,21 +99,21 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
       activeMods: list.activeMods,
     });
     onUpdateLists([created, ...modLists]);
-  };
+  });
 
-  const handleRename = async (id: string) => {
+  const handleRename = (id: string) => runWrite(async () => {
     if (!editName.trim()) return;
     const updated = await api.updateModList(id, { name: editName.trim() });
     onUpdateLists(modLists.map((l) => (l.id === id ? updated : l)));
     setEditingId(null);
-  };
+  });
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = (id: string) => runWrite(async () => {
     await api.deleteModList(id);
     onUpdateLists(modLists.filter((l) => l.id !== id));
     if (baseCompareId === id) setBaseCompareId(DRAFT_LIST_ID);
     if (targetCompareId === id) setTargetCompareId('');
-  };
+  });
 
   const comparableSources = useMemo<ComparableModList[]>(() => {
     const sources: ComparableModList[] = [
@@ -203,11 +223,11 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
       title="Mod Lists & Profiles"
       subtitle="Save, load, compare, import from RimSort, or export shareable lists."
       maxWidth="max-w-4xl"
-      onClose={() => { if (!subscribing) onClose(); }}
+      onClose={requestClose}
       footer={
         <button
-          onClick={onClose}
-          disabled={subscribing}
+          onClick={requestClose}
+          disabled={busy}
           className="px-3 py-1.5 rounded-md text-xs border cursor-pointer"
           style={{ borderColor: 'var(--border-strong)' }}
         >
@@ -217,6 +237,8 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
     >
       <div className="space-y-4 text-xs">
         <ModListTransfer
+          busy={busy}
+          runWrite={runWrite}
           activeIds={activeIds}
           modLists={modLists}
           onUpdateLists={onUpdateLists}
@@ -505,6 +527,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                       {editingId === list.id ? (
                         <div className="flex items-center gap-1.5">
                           <input
+                            disabled={busy}
                             value={editName}
                             onChange={(e) => setEditName(e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && void handleRename(list.id)}
@@ -512,6 +535,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
                           />
                           <button
+                            disabled={busy}
                             onClick={() => void handleRename(list.id)}
                             className="px-2 py-1 rounded font-semibold cursor-pointer"
                             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
@@ -545,8 +569,9 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
 
                     <div className="flex flex-wrap items-center gap-1">
                       <button
-                        disabled={subscribing}
+                        disabled={busy}
                         onClick={() => {
+                          if (pendingWrite.current) return;
                           onLoadList(list.activeMods, list.name);
                           onClose();
                         }}
@@ -557,7 +582,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                         Load
                       </button>
                       <button
-                        disabled={subscribing}
+                        disabled={busy}
                         onClick={() => void handleOverwrite(list)}
                         className="px-2 py-1 rounded border cursor-pointer"
                         style={{ borderColor: 'var(--border-subtle)' }}
@@ -584,6 +609,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                         Diff
                       </button>
                       <button
+                        disabled={busy}
                         onClick={() => void handleDuplicate(list)}
                         className="p-1.5 rounded border cursor-pointer"
                         style={{ borderColor: 'var(--border-subtle)' }}
@@ -592,6 +618,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                         <Copy className="w-3 h-3" />
                       </button>
                       <button
+                        disabled={busy}
                         onClick={() => {
                           setEditingId(list.id);
                           setEditName(list.name);
@@ -603,7 +630,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                         <Pencil className="w-3 h-3" />
                       </button>
                       <button
-                        disabled={subscribing}
+                        disabled={busy}
                         onClick={() => void handleDelete(list.id)}
                         className="p-1.5 rounded border cursor-pointer"
                         style={{ borderColor: 'var(--border-subtle)', color: 'var(--danger)' }}
@@ -615,7 +642,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
                   </div>
                   {missingInList > 0 && (
                     <ListWorkshop key={list.updatedAt} list={list} catalog={catalogById}
-                      busy={subscribing} setBusy={setSubscribing} onRefresh={onRefresh} />
+                      busy={busy} setBusy={setSubscribing} onRefresh={onRefresh} />
                   )}
                 </div>
               );

@@ -1,3 +1,4 @@
+import { runActivity } from '../services/activity';
 import { insertMods, type Insertion } from '../utils/modDrop';
 import {
   getModProtection,
@@ -67,7 +68,7 @@ export interface ModManagerFilters {
 export function useModManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(
+  const [toast, setToast] = useState<{ kind: 'success' | 'error' | 'info'; text: string; scan?: boolean } | null>(
     null
   );
 
@@ -602,14 +603,18 @@ export function useModManager() {
     setBrokenFolders(data.brokenFolders);
     setRimSortDbStatus(data.rimSortDbStatus);
   }, []);
-  const refresh = useLibraryRefresh(loading || error ? null : settings, applyCatalog, showToast);
-  const refreshAll = useCallback(async () => {
+  const showScanToast = useCallback((kind: 'success' | 'error' | 'info', text: string) => {
+    setToast({ kind, text, scan: true });
+  }, []);
+  const refresh = useLibraryRefresh(loading || error ? null : settings, applyCatalog, showScanToast);
+  const refreshAll = useCallback(() => runActivity('Rescanning mods and databases…', async () => {
+    setToast(current => current?.scan ? null : current);
     const data = await refresh('manual');
     if (!data) return;
     // A save or backup restore may have completed while this scan was running.
     setSavedConfig(current => current === savedConfig ? data.modsConfig : current);
-    showToast('success', `Rescanned ${data.mods.length} mods from disk`);
-  }, [refresh, savedConfig, showToast]);
+    showScanToast('success', `Rescanned ${data.mods.length} mods from disk`);
+  }, { immediate: true }), [refresh, savedConfig, showScanToast]);
 
   const saveModsConfigNow = useCallback(
     async (idsToSave?: string[], check?: LaunchCheck) => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useReport } from '../../hooks/useReport';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -58,8 +59,8 @@ export const SavesModal: React.FC<SavesModalProps> = ({
   onToast,
   onClose,
 }) => {
-  const [saves, setSaves] = useState<SaveFileSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { report: files, loading, error, reload } = useReport(api.listSaves, 'Reading RimWorld saves…');
+  const saves = files ?? [];
   const [selectedSave, setSelectedSave] = useState<SaveFileSummary | null>(null);
   const [tab, setTab] = useState<CompatibilityTab>('all');
   const [restoreMode, setRestoreMode] = useState<RestoreSaveOrderMode>('installed_only');
@@ -68,14 +69,8 @@ export const SavesModal: React.FC<SavesModalProps> = ({
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
-    api
-      .listSaves()
-      .then((list) => {
-        setSaves(list);
-        if (list.length > 0) setSelectedSave(list[0]);
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    setSelectedSave(files?.[0] ?? null);
+  }, [files]);
 
   const report = useMemo(() => {
     if (!selectedSave) return null;
@@ -297,6 +292,8 @@ export const SavesModal: React.FC<SavesModalProps> = ({
     >
       {loading ? (
         <div className="p-6 text-center text-xs">Scanning Saves folder...</div>
+      ) : error ? (
+        <div role="alert">{error} <button className="tool-button outlined" onClick={reload}>Retry</button></div>
       ) : saves.length === 0 ? (
         <div className="p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
           No .rws save files found.
