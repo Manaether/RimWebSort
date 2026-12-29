@@ -1,6 +1,6 @@
 import {
   AlertTriangle, ArrowDownToLine, Binary, Bookmark, Boxes, Files, FileText, HardDrive, History, Images,
-  Library, ListChecks, Moon, Network, Package, Play, Save, Settings, ShieldAlert,
+  Library, ListChecks, Moon, Network, Package, Play, Save, Settings,
   Snowflake, Sparkles, Stethoscope, Sun, Tags, Users, Archive, UserRound, Gauge,
 } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
@@ -160,18 +160,6 @@ export function TopBar(props: TopBarProps) {
           <Action icon={Users} onClick={props.onOpenMultiplayer}>Multiplayer analysis</Action>
           <Action icon={Binary} onClick={props.onOpenBisect}>Bisect load order</Action>
         </ActionMenu>
-        {counts && <>
-          <button className="tool-button" title="View errors" aria-label={`${counts.errors} errors`}
-            style={counts.errors ? { color: 'var(--danger)', background: 'var(--danger-bg)' } : undefined}
-            onClick={() => onOpenIssues('errors')}>
-            <ShieldAlert size={14} />{counts.errors}<span className="hidden xl:inline">Errors</span>
-          </button>
-          <button className="tool-button" title="View warnings" aria-label={`${counts.warnings} warnings`}
-            style={counts.warnings ? { color: 'var(--warning)', background: 'var(--warning-bg)' } : undefined}
-            onClick={() => onOpenIssues('warnings')}>
-            <AlertTriangle size={14} />{counts.warnings}<span className="hidden xl:inline">Warnings</span>
-          </button>
-        </>}
         {bisect?.active && (
           <button className="tool-button" onClick={props.onOpenBisect}
             style={{ color: 'var(--danger)', background: 'var(--danger-bg)' }}>

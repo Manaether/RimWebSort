@@ -5,6 +5,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { useModManager } from './hooks/useModManager';
 import { TopBar, type WorkspaceView } from './components/TopBar';
+import { DiagnosticsFooter } from './components/DiagnosticsFooter';
 import { FilterBar } from './components/FilterBar';
 import { DualModWorkspace } from './components/DualModWorkspace';
 import { ActivityCard, ActivityPopup } from './components/ActivityPopup';
@@ -239,8 +240,9 @@ const Workspace: React.FC = () => {
     onToast: mgr.showToast,
   };
 
-  return (
-    <div className="relative h-full flex flex-col overflow-y-auto">
+  const openIssues = (filter?: string) => setModal({ kind: 'issues', filter });
+  const workspace = (
+    <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto">
       <TopBar
         activeView={workspaceView}
         multiplayerActive={multiplayerActive}
@@ -259,7 +261,7 @@ const Workspace: React.FC = () => {
         onLaunchGame={() => checkAndLaunch()}
         onOpenProfiles={() => openLibraryDialog('profiles')}
         onOpenSnapshots={() => openLibraryDialog('snapshots')}
-        onOpenIssues={(filter) => setModal({ kind: 'issues', filter })}
+        onOpenIssues={openIssues}
         onOpenModLists={() => setModal({ kind: 'modlists' })}
         onOpenPacks={() => openLibraryDialog('packs')}
         onOpenSaves={() => setModal({ kind: 'saves' })}
@@ -581,7 +583,7 @@ const Workspace: React.FC = () => {
             brokenFolderCount={mgr.brokenFolders.length}
             diagnostics={mgr.diagnostics}
             onClose={() => setModal(null)}
-            onOpenIssues={(filter) => setModal({ kind: 'issues', filter })}
+            onOpenIssues={openIssues}
             onOpenGraph={() => setModal({ kind: 'graph' })}
             onOpenConflicts={() => setModal({ kind: 'conflicts' })}
             onOpenSort={() => setModal({ kind: 'sort' })}
@@ -696,7 +698,7 @@ const Workspace: React.FC = () => {
       {mgr.toast && (
         <div
           role={mgr.toast.kind === 'error' ? 'alert' : 'status'}
-          className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] px-3.5 py-2 rounded-lg border text-xs font-medium shadow-xl"
+          className="fixed bottom-12 right-4 z-50 max-w-[calc(100vw-2rem)] px-3.5 py-2 rounded-lg border text-xs font-medium shadow-xl"
           style={{
             backgroundColor: 'var(--bg-elevated)',
             borderColor:
@@ -711,6 +713,13 @@ const Workspace: React.FC = () => {
           {mgr.toast.text}
         </div>
       )}
+    </div>
+  );
+
+  return (
+    <div className="h-full flex flex-col">
+      {workspace}
+      {mgr.diagnostics && <DiagnosticsFooter counts={mgr.diagnostics.counts} onOpenIssues={openIssues} />}
     </div>
   );
 };

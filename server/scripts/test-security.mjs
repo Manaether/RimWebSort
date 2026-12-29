@@ -76,6 +76,17 @@ try {
   await tab.waitForSelector(settingsButton);
   if (new URL(tab.url()).hash) throw Error('Launch fragment remained in the address bar.');
   await tab.reload();
+  const diagnosticsFooter = tab.getByRole('contentinfo', { name: 'Load order diagnostics' });
+  const issueFilter = tab.locator('select:has(option[value="inactive_dependency"])');
+  for (const severity of ['errors', 'warnings']) {
+    const counter = diagnosticsFooter.getByRole('button', { name: new RegExp(`^\\d+ ${severity}$`) });
+    await counter.click();
+    await issueFilter.waitFor();
+    if (await issueFilter.inputValue() !== severity) throw Error(`Wrong diagnostics filter for ${severity}.`);
+    await tab.keyboard.press('Escape');
+    await issueFilter.waitFor({ state: 'hidden' });
+  }
+  console.log('Diagnostics footer filters passed.');
   // Hold real clicks open until the UI acknowledges them. No fixed sleeps or
   // dependence on how quickly the small fixture scans on this machine.
   async function checkActivity(page, path, button, label, failure) {
