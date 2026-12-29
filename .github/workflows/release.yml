@@ -67,7 +67,7 @@ jobs:
           Copy-Item 'dist/client/*' "$stage/dist/client" -Recurse -Force
           Copy-Item 'dist/server/*' "$stage/dist/server" -Recurse -Force
           Copy-Item 'dist/shared' "$stage/dist" -Recurse -Force
-          Copy-Item 'server/scripts/steamworks_ugc.py', 'server/scripts/install-todds.mjs', 'server/scripts/update-app.mjs' "$stage/server/scripts" -Force
+          Copy-Item 'server/scripts/steamworks_ugc.py', 'server/scripts/install-todds.mjs', 'server/scripts/update-app.mjs', 'server/scripts/production-build.mjs' "$stage/server/scripts" -Force
           Copy-Item 'package.json', 'package-lock.json', 'README.md', 'SECURITY.md', 'install-rimwebsort.bat', 'start-rimwebsort.bat' $stage -Force
           Copy-Item 'docs/security' "$stage/docs/security" -Recurse -Force
           $archive = Join-Path $PWD "RimWebSort-$env:RELEASE_TAG-windows.zip"

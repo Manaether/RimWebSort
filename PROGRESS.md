@@ -4,6 +4,8 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
+- **Windows app updates** — The in-app updater, restart helper and startup updater request hidden console windows for Git, tar and npm. Public MPCompat installs use HTTP and file operations. Opt-in GitHub CLI downloads already hide their console.
+
 - **MPCompat build tracking** — Compat Fixes evaluates repository test records against the latest scanned library and exports every row needing review. The catalog caches records only. File checks use a bounded, per-assessment reader. Legacy metadata, ambiguous files and pending tests stay unverified. The separate MPCompat repository owns the generated matrix and evidence history.
   - Tested the end-to-end catalog with all 35 modules and the installed Workshop files. Thirty offered builds matched offline passes and five had pending checks. Chrome confirmed that a same-version file change updates the review filter and JSON report. Live gameplay remains a separate check.
 
@@ -15,6 +17,7 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 - **List subscriptions** — Mod Lists previews missing Workshop items before subscribing. XML exports include source hints for recipients without a RimSort database. Plain lists use unique database or dependency matches. The browser test uses a simulated Steam account.
 
+- **Production launcher** — Source builds record a fingerprint in `dist`. Both launch commands rebuild older or changed checkouts before starting. Portable ZIPs use their prebuilt files. The check runs locally and is independent of GitHub updates.
 - **Firefox** — Reproduced 403 responses during diagnostics and DLL scans. Local requests now send the loopback origin with a root-only referrer. The server still rejects null and foreign origins. The Windows build runs the browser fixture in Chrome and Firefox.
 - **Branch** — The GitHub mod workspace, security and library changes build on `main` at `9f38acc`. Local settings and GitHub CLI source permissions stay in the ignored data directory.
 - **Completed** — Added an in-app **Update RimWebSort** button (`TopBar` + `SettingsModal` + `AppUpdateModal`), shared contract (`shared/appUpdate.ts`), backend updater service (`server/src/services/appUpdater.ts`) with staged builds, rollback-safe swap, dev hot-reload mode, and detached Windows-safe production restart finisher, plus `/api/app-update/{status,check,apply}` routes. Previously replaced `MultiplayerModal` with a refonted top-level **Multiplayer** workspace tab: slim 1-row header with core Multiplayer/Harmony pill toggles, 4 focused sections (**Compat Fixes**, **Host Settings**, **Player Sync**, **Diagnostics**), dynamic prioritized multi-repo `MPCompat_*` GitHub sources (`mpCompatRepos` with v2 per-repo cache and alternate-source installs), compact scannable compat rows, and `HostSettingsPanel` with toggle switches and ColonyTogether enum dropdowns. Prior Wave 2 covered content conflict analysis (#05), sorting explanations (#40) and interactive cycle resolution (#41).

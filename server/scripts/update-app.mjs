@@ -17,6 +17,7 @@ function enabled() {
 function git(...args) {
   return execFileSync('git', args, {
     cwd: root,
+    windowsHide: true,
     encoding: 'utf8',
     timeout: args[0] === 'fetch' ? 15000 : undefined,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -32,9 +33,9 @@ function cleanMain() {
 function prepareBuild(stage, revision) {
   const archive = path.join(stage, 'source.tar');
   git('archive', '--format=tar', '--output', archive, revision);
-  execFileSync('tar.exe', ['-xf', 'source.tar'], { cwd: stage });
+  execFileSync('tar.exe', ['-xf', 'source.tar'], { cwd: stage, windowsHide: true });
   for (const command of ['npm.cmd ci --ignore-scripts --include=dev --no-audit --no-fund', 'npm.cmd run build']) {
-    execFileSync('cmd.exe', ['/d', '/c', command], { cwd: stage, stdio: 'inherit' });
+    execFileSync('cmd.exe', ['/d', '/c', command], { cwd: stage, windowsHide: true, stdio: 'inherit' });
   }
   for (const entry of ['client/index.html', 'server/src/index.js', 'shared/index.js']) {
     fs.accessSync(path.join(stage, 'dist', entry));

@@ -1,3 +1,4 @@
+import * as childProcess from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,8 @@ import {
   saveHostSettings,
 } from '../services/colonyTogetherHostSettings.js';
 import { registerMultiplayerRoutes } from '../routes/multiplayer.js';
+
+vi.mock('node:child_process');
 
 const tempDirs: string[] = [];
 
@@ -345,6 +348,11 @@ describe('installMpCompatFixes', () => {
     });
     expect(updateRes.ok).toBe(true);
     expect(updateRes.results[0].action).toBe('updated');
+    // Public repository downloads must not start a helper per file.
+    for (const command of [childProcess.exec, childProcess.execFile, childProcess.spawn,
+      childProcess.execSync, childProcess.execFileSync, childProcess.spawnSync]) {
+      expect(command).not.toHaveBeenCalled();
+    }
     expect(updateRes.results[0].backupName).toBeTruthy();
     expect(fs.existsSync(path.join(dataDir, 'mpcompat-backups', updateRes.results[0].backupName!))).toBe(true);
     expect(

@@ -30,6 +30,11 @@ startup** and save. On the next launch, `start-rimwebsort.bat` checks the
 latest commit on the official GitHub `main` branch, including changes between
 tagged releases. To update once with the app closed, run `npm.cmd run update:app`.
 Direct `npm.cmd start` and development sessions skip automatic updates.
+The batch launcher and `npm.cmd start` both check the local production build
+and rebuild changed sources after a manual Git pull. Older launchers can keep
+serving the previous build. In that case, close the running server and old tabs,
+run `npm.cmd run build` in the repository folder, then run `npm.cmd start`.
+Use the new tab opened by the launcher.
 
 The updater requires Git, Windows tar, and a clean `main` checkout with
 `Manaether/RimWebSort` as `origin`. It builds the new revision under
@@ -289,7 +294,8 @@ py -3 -B server/scripts/test_steamworks_ugc.py
 ```
 
 Development runs Vite on port 5173 and the API on 4174, even after a production
-build. Production serves both on 4173. Rebuild after changing source files.
+build. Production serves both on 4173. Starting the compiled server directly
+with Node bypasses the build check.
 
 - `shared/` contains the HTTP contracts, catalog constants and Steam links.
   Use `#shared` in both applications.

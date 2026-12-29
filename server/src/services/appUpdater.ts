@@ -89,6 +89,7 @@ function gitEnv(): NodeJS.ProcessEnv {
 function gitSync(rootDir: string, args: string[], timeoutMs?: number): string {
   return execFileSync('git', args, {
     cwd: rootDir,
+    windowsHide: true,
     encoding: 'utf8',
     timeout: timeoutMs,
     maxBuffer: GIT_MAX_BUFFER,
@@ -100,6 +101,7 @@ function gitSync(rootDir: string, args: string[], timeoutMs?: number): string {
 async function gitAsync(rootDir: string, args: string[], timeoutMs?: number): Promise<string> {
   const { stdout } = await execFileAsync('git', args, {
     cwd: rootDir,
+    windowsHide: true,
     encoding: 'utf8',
     timeout: timeoutMs,
     maxBuffer: GIT_MAX_BUFFER,
@@ -129,19 +131,12 @@ async function defaultBuildStagedRevision(stageDir: string): Promise<void> {
     'npm run build',
   ];
   for (const command of commands) {
+    const options = { cwd: stageDir, windowsHide: true, maxBuffer: GIT_MAX_BUFFER, env: gitEnv() };
     if (isWin) {
-      await execFileAsync('cmd.exe', ['/d', '/c', command.replace(/^npm /, 'npm.cmd ')], {
-        cwd: stageDir,
-        maxBuffer: GIT_MAX_BUFFER,
-        env: gitEnv(),
-      });
+      await execFileAsync('cmd.exe', ['/d', '/c', command.replace(/^npm /, 'npm.cmd ')], options);
     } else {
       const [bin, ...args] = command.split(' ');
-      await execFileAsync(bin, args, {
-        cwd: stageDir,
-        maxBuffer: GIT_MAX_BUFFER,
-        env: gitEnv(),
-      });
+      await execFileAsync(bin, args, options);
     }
   }
 }
@@ -313,7 +308,7 @@ async function main() {
   let succeeded = false;
   try {
     await waitForExit(pid, 12000);
-    const git = (...args) => execFileSync('git', args, { cwd: rootDir, encoding: 'utf8' }).trim();
+    const git = (...args) => execFileSync('git', args, { cwd: rootDir, windowsHide: true, encoding: 'utf8' }).trim();
     if (git('branch', '--show-current') !== 'main' || git('rev-parse', 'HEAD') !== opts.previous ||
         git('status', '--porcelain', '--untracked-files=normal')) throw new Error('Checkout changed before restart.');
     const names = swapModules ? ['node_modules', 'dist'] : ['dist'];
@@ -329,6 +324,7 @@ async function main() {
       ['-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-overwrite-ignore', target],
       {
         cwd: rootDir,
+        windowsHide: true,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' },
@@ -646,7 +642,7 @@ export function createAppUpdater(config: AppUpdaterConfig = {}): AppUpdater {
         latestSha,
       ]);
       const tarBin = process.platform === 'win32' ? 'tar.exe' : 'tar';
-      await execFileAsync(tarBin, ['-xf', 'source.tar'], { cwd: stageDir });
+      await execFileAsync(tarBin, ['-xf', 'source.tar'], { cwd: stageDir, windowsHide: true });
 
       await buildStaged(stageDir);
       verifyDistEntries(stageDir);
