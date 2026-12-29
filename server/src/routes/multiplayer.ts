@@ -40,6 +40,7 @@ export function registerMultiplayerRoutes(router: Router, { store, getState, reb
       const sources = local ? settings.localModRepos ?? [] : settings.mpCompatRepos;
       const result = await fetchMpCompatCatalog({
         scope: data.scope,
+        multiplayerRepos: local ? settings.mpCompatRepos : undefined,
         repos: data.repos ?? (data.repo ? undefined : sources),
         repoInput: data.repo ?? (local ? undefined : settings.mpCompatRepo),
         branch: data.branch ?? (local ? undefined : settings.mpCompatBranch),

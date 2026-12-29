@@ -45,6 +45,16 @@ export function parseGitHubRepoSlug(input: string): ParsedGitHubRepo | null {
 
 export type GithubModScope = 'multiplayer' | 'local';
 
+// Standard MPCompat folders can be installed before the first Multiplayer sync.
+// A compat.json file alone is also valid in ordinary local mods.
+export function isMultiplayerFix(
+  mod: { folderName: string; packageIdLower: string },
+  multiplayerIds: ReadonlySet<string>,
+): boolean {
+  return multiplayerIds.has(mod.packageIdLower) || /^mpcompat_/i.test(mod.folderName)
+    || mod.packageIdLower.startsWith('mpcompat.');
+}
+
 export interface MpCompatRepoSource {
   id: string;
   label?: string;
@@ -210,6 +220,8 @@ export interface MpCompatFixEntry {
 }
 
 export interface MpCompatCatalogResponse {
+  /** Local view only. Also exclude installed copies without a local repository. */
+  multiplayerPackageIds?: string[];
   repo: string;
   branch: string;
   commitSha: string | null;

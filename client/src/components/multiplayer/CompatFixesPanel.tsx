@@ -149,8 +149,10 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
 
   // Re-evaluate active and target status from live draft/catalog props for instant toggle feedback.
   const liveFixes = useMemo(() => {
+    // Wait for the exclusion list before making installed copies selectable.
+    if (isLocal && !catalog && !error) return [];
     const modsList = Object.values(catalogById);
-    const enriched = localModRows(catalog?.fixes ?? [], mods, activeSet, isLocal).map((fix) => {
+    const enriched = localModRows(catalog?.fixes ?? [], mods, activeSet, isLocal, catalog?.multiplayerPackageIds).map((fix) => {
       const targetMod = isLocal ? undefined : (
         (fix.targetWorkshopId
           ? modsList.find((m) => m.workshopId === fix.targetWorkshopId)
@@ -165,7 +167,7 @@ export const CompatFixesPanel: React.FC<CompatFixesPanelProps> = ({
       };
     });
     return sortMpCompatFixes(enriched);
-  }, [catalog, mods, catalogById, activeSet, isLocal]);
+  }, [catalog, mods, catalogById, activeSet, isLocal, error]);
 
   const summary = useMemo(() => summarizeMpCompatFixes(liveFixes), [liveFixes]);
   const reviewFixes = useMemo(() => isLocal ? [] : liveFixes.filter(needsCompatReview), [isLocal, liveFixes]);

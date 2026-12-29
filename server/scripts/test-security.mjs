@@ -227,6 +227,9 @@ try {
     console.log('Bulk removal, cancellation and recovery checks passed.');
     // Both tables use the same selection logic, with independent GitHub sources.
     const fixes = ['Animals', 'Research', 'Wildlife'];
+    // One multiplayer fix is identified by the catalog alone, without a naming convention.
+    const fixFolder = name => name === 'Animals' ? 'AnimalBridge' : 'MPCompat_' + name;
+    github.set(`https://raw.githubusercontent.com/Example/Compat/${commit}/AnimalBridge/compat.json`, '{}');
     const target = path.join(settings.workshopPath, '123456789');
     const definition = path.join(target, 'Defs', 'Wildlife.xml');
     fs.mkdirSync(path.join(target, 'About'), { recursive: true });
@@ -243,12 +246,12 @@ try {
     github.set('https://api.github.com/repos/Example/Compat/commits/main', JSON.stringify({ sha: commit }));
     github.set(`https://api.github.com/repos/Example/Compat/git/trees/${commit}?recursive=1`,
       JSON.stringify({ tree: fixes.flatMap(name => [
-        { path: 'MPCompat_' + name, type: 'tree', sha: commit },
-        { path: 'MPCompat_' + name + '/About/About.xml', type: 'blob', mode: '100644', sha: commit },
-        ...(name === 'Wildlife' ? [{ path: 'MPCompat_Wildlife/compat.json', type: 'blob', mode: '100644', sha: commit }] : []),
+        { path: fixFolder(name), type: 'tree', sha: commit },
+        { path: fixFolder(name) + '/About/About.xml', type: 'blob', mode: '100644', sha: commit },
+        ...(name !== 'Research' ? [{ path: fixFolder(name) + '/compat.json', type: 'blob', mode: '100644', sha: commit }] : []),
       ]) }));
     for (const name of fixes) {
-      github.set(`https://raw.githubusercontent.com/Example/Compat/${commit}/MPCompat_${name}/About/About.xml`,
+      github.set(`https://raw.githubusercontent.com/Example/Compat/${commit}/${fixFolder(name)}/About/About.xml`,
         `<ModMetaData><name>${name} bridge</name><packageId>sample.${name.toLowerCase()}</packageId><modVersion>1.0</modVersion></ModMetaData>`);
     }
     await second.getByRole('tab', { name: 'Multiplayer' }).click();
@@ -287,6 +290,13 @@ try {
     if (fs.existsSync(path.join(settings.localModsPath, 'MPCompat_Wildlife')))
       throw Error('An unselected compatibility fix was installed.');
     console.log('Multiplayer table multi-install and force resync passed.');
+    await second.getByRole('tab', { name: 'Local Mods' }).click();
+    await second.getByText('No matching local mods.', { exact: true }).waitFor();
+    if (await table.isVisible()) throw Error('Installed compatibility fixes leaked into Local Mods.');
+    await second.getByRole('tab', { name: 'Multiplayer' }).click();
+    await compat.getByLabel('Toggle Animals bridge').waitFor();
+    await compat.getByLabel('Toggle Research bridge').waitFor();
+    console.log('Installed multiplayer fixes stay in the Multiplayer workspace.');
   } finally {
     globalThis.fetch = originalFetch;
   }

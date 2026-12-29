@@ -4,6 +4,8 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
+- **Local Mods separation** — Local Mods excludes MPCompat folders, package IDs and fixes from the cached catalogs of enabled Multiplayer sources. The full Mod List stays unchanged. Chrome verified switching between the two catalogs after installing both a standard and a custom-named fix.
+
 - **Windows app updates** — The in-app updater, restart helper and startup updater request hidden console windows for Git, tar and npm. Public MPCompat installs use HTTP and file operations. Opt-in GitHub CLI downloads already hide their console.
 
 - **MPCompat build tracking** — Compat Fixes evaluates repository test records against the latest scanned library and exports every row needing review. The catalog caches records only. File checks use a bounded, per-assessment reader. Legacy metadata, ambiguous files and pending tests stay unverified. The separate MPCompat repository owns the generated matrix and evidence history.

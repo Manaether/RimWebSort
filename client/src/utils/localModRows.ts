@@ -1,4 +1,4 @@
-import type { ModRecord, MpCompatFixEntry, MpCompatInstallTarget } from '#shared';
+import { isMultiplayerFix, type ModRecord, type MpCompatFixEntry, type MpCompatInstallTarget } from '#shared';
 import { isInstalledStatus } from './mpCompatFixes';
 
 export function rowId(row: MpCompatFixEntry) {
@@ -12,7 +12,8 @@ export function toTarget(row: MpCompatFixEntry): MpCompatInstallTarget {
 // A matching package in the Workshop or a different folder is not the local
 // destination that a GitHub install would replace.
 export function localModRows(
-  entries: MpCompatFixEntry[], mods: ModRecord[], active: Set<string>, includeUnlinked: boolean,
+  entries: MpCompatFixEntry[], mods: ModRecord[], active: Set<string>, isLocal: boolean,
+  multiplayerPackageIds?: string[],
 ): MpCompatFixEntry[] {
   const local = new Map(mods.filter(m => m.source === 'local').map(m => [m.folderName, m]));
   const rows = entries.map((entry): MpCompatFixEntry => {
@@ -26,7 +27,7 @@ export function localModRows(
       installedActive: matches && active.has(entry.packageIdLower),
     };
   });
-  if (includeUnlinked) {
+  if (isLocal) {
     for (const mod of local.values()) {
       rows.push({
         folderName: mod.folderName, packageId: mod.packageId, packageIdLower: mod.packageIdLower,
@@ -37,6 +38,8 @@ export function localModRows(
         status: '', covers: '', missing: '',
       });
     }
+    const multiplayerIds = new Set(multiplayerPackageIds);
+    return rows.filter(row => !isMultiplayerFix(row, multiplayerIds));
   }
   return rows;
 }

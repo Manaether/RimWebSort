@@ -9,6 +9,7 @@ import {
   DEFAULT_MPCOMPAT_REPO,
   HARMONY_PACKAGE_ID,
   MULTIPLAYER_PACKAGE_ID,
+  isMultiplayerFix,
   normalizeMpCompatRepos,
   parseGitHubRepoSlug,
   type GithubModScope,
@@ -480,6 +481,7 @@ function writeRepoCache(dataDir: string, entry: MpCompatCacheFile, scope?: Githu
 export interface FetchCatalogOptions {
   gameVersion?: string;
   scope?: GithubModScope;
+  multiplayerRepos?: MpCompatRepoSource[];
   repos?: MpCompatRepoSource[];
   repoInput?: string;
   branch?: string;
@@ -711,6 +713,20 @@ async function fetchSingleRepo(
   }
 }
 
+// Opening Local Mods must not fetch Multiplayer repositories or scan their builds.
+function cachedMultiplayerIds(dataDir: string, sources: MpCompatRepoSource[]): Set<string> {
+  const cache = readCacheStore(dataDir, 'multiplayer');
+  const ids = new Set<string>();
+  for (const source of sources) {
+    if (!source.enabled || sourceTrust(dataDir, source.repo, source.branch) === 'blocked') continue;
+    const cached = cache.repos[repoCacheKey(source.repo, source.branch)];
+    for (const entry of cached?.entries ?? []) {
+      if (entry?.packageIdLower) ids.add(entry.packageIdLower);
+    }
+  }
+  return ids;
+}
+
 export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<MpCompatCatalogResponse> {
   const localModsConfigured = Boolean(opts.localModsPath && opts.localModsPath.trim());
   let repoSources: MpCompatRepoSource[];
@@ -742,6 +758,13 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
     writeJsonAtomic(getCachePath(opts.dataDir, opts.scope), cacheStore);
   }
 
+  const multiplayerIds = opts.scope === 'local' ? cachedMultiplayerIds(opts.dataDir, opts.multiplayerRepos ?? []) : undefined;
+  if (multiplayerIds) {
+    for (const result of enabledResults) {
+      result.fixes = result.fixes.filter(fix => !isMultiplayerFix(fix, multiplayerIds));
+      result.status.fixCount = result.fixes.length;
+    }
+  }
   const resultById = new Map<string, SingleRepoFetchResult>();
   enabledSources.forEach((src, i) => resultById.set(src.id, enabledResults[i]));
 
@@ -760,7 +783,7 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
       commitSha: cached?.commitSha ?? null,
       fetchedAt: cached?.fetchedAt ?? '',
       fromCache: Boolean(cached),
-      fixCount: cached?.entries.length ?? 0,
+      fixCount: cached?.entries.filter(entry => !multiplayerIds || !isMultiplayerFix(entry, multiplayerIds)).length ?? 0,
       warnings: [],
     };
   });
@@ -809,6 +832,7 @@ export async function fetchMpCompatCatalog(opts: FetchCatalogOptions): Promise<M
     fetchedAt: primaryStatus?.fetchedAt || new Date().toISOString(),
     fromCache: enabledResults.length > 0 && enabledResults.every((r) => r.status.fromCache),
     localModsConfigured,
+    ...(multiplayerIds ? { multiplayerPackageIds: [...multiplayerIds] } : {}),
     repos: repoStatuses,
     fixes: mergedFixes,
     warnings,

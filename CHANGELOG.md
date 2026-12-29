@@ -4,6 +4,8 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- **Local Mods** now excludes multiplayer compatibility fixes from its list, counts and bulk actions. Manage them in **Multiplayer → Compat Fixes**.
+
 - On Windows, RimWebSort now hides the extra console windows for Git, tar and npm during app update checks, builds and restarts.
 
 - **Multiplayer → Compat Fixes** now compares installed files against tested builds, separates offline checks from live results and keeps earlier version records. Use **Needs review** and export the JSON report after a Workshop update.

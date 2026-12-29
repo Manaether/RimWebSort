@@ -40,3 +40,20 @@ it('keeps unrelated local folders out of multiplayer and allows a matching untra
   expect(rows[0].installStatus).toBe('installed_untracked');
   expect(selectedActions(rows, new Set(rows.map(rowId))).resync).toEqual(rows);
 });
+
+it('keeps multiplayer fixes out of local search, counts and bulk actions', () => {
+  const mods = [
+    mod('mpCOMPAT_Animals', 'sample.animals'), mod('Renamed', 'mpcompat.research'),
+    mod('Custom', 'sample.bridge'), mod('Multiplayer tools', 'sample.tools'),
+  ];
+  const fix = { ...linked, folderName: 'Custom', packageIdLower: 'sample.bridge' };
+  const active = new Set(mods.map(m => m.packageIdLower));
+  for (const entries of [[], [fix]]) {
+    const local = localModRows(entries, mods, active, true, ['sample.bridge']);
+    expect(local.map(row => row.packageIdLower)).toEqual(['sample.tools']);
+    expect(selectedActions(local, new Set(local.map(rowId))).installed).toEqual(local);
+  }
+  expect(localModRows([fix], mods, active, false)).toMatchObject([
+    { folderName: 'Custom', installedActive: true, installStatus: 'installed' },
+  ]);
+});
