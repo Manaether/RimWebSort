@@ -159,7 +159,9 @@ Select an active node in **Diagnostics → Dependency graph** to open its rules 
 
 To share a load order, open **Lists & saves → Mod lists** on the sender’s PC. Export the active list as **ModsConfig XML** and copy the output. RimWebSort adds Workshop IDs and local markers as XML comments. The normal game configuration stays unchanged.
 
-On the receiving PC, run Steam and use **Import XML** or choose a saved list with missing mods. Click **Subscribe missing Workshop mods**, review the matched IDs and skipped entries, then choose **Subscribe all**. Review the links before trusting a shared list. Only items absent from the library and Steam subscriptions are requested. After Steam finishes downloading, choose **Rescan library**. Loading the list is a separate action.
+On the receiving PC, drop one `.xml` file (up to 4 MiB) onto the workspace or the Mod Lists window. You can also open **Lists & saves → Mod lists → Import XML** and choose **Import file** or paste the XML. Review the suggested name and contents, then click **Import** to save the list. Your active draft stays unchanged.
+
+To get missing mods for a saved list, run Steam and click **Subscribe missing Workshop mods**. Review the links, matched IDs and skipped entries, then choose **Subscribe all**. Only items absent from the library and Steam subscriptions are requested. After Steam finishes downloading, choose **Rescan library**. Loading the list is a separate action.
 
 Older XML and RimSort lists can resolve IDs from the local RimSort database and installed dependency metadata. When matches are missing or ambiguous, request a fresh XML export. Local mods and DLC need separate installation. After an interrupted batch, use **Check again** to refresh Steam subscriptions before retrying.
 

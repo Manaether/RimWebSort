@@ -6,6 +6,8 @@ import { api } from './api';
 import { useModManager } from './hooks/useModManager';
 import { TopBar, type WorkspaceView } from './components/TopBar';
 import { DiagnosticsFooter } from './components/DiagnosticsFooter';
+import { ModListFileDrop } from './components/ModListFileDrop';
+import { readModListXml, type XmlListDraft } from './services/modListXml';
 import { FilterBar } from './components/FilterBar';
 import { DualModWorkspace } from './components/DualModWorkspace';
 import { ActivityCard, ActivityPopup } from './components/ActivityPopup';
@@ -32,7 +34,8 @@ type ActiveModal =
   | { kind: 'sort' | 'conflicts'; focusId?: string }
   | { kind: 'graph'; evidence?: GraphEvidence }
   | { kind: 'textures'; storage?: boolean }
-  | { kind: Exclude<ToolId, 'issues' | 'frozen' | 'launch' | 'updates' | 'sort' | 'conflicts' | 'graph' | 'textures' | 'multiplayer'> };
+  | { kind: 'modlists'; initialXml?: XmlListDraft }
+  | { kind: Exclude<ToolId, 'issues' | 'frozen' | 'launch' | 'updates' | 'sort' | 'conflicts' | 'graph' | 'textures' | 'multiplayer' | 'modlists'> };
 
 export const App: React.FC = () => (
   <DownloadQueueProvider>
@@ -243,6 +246,16 @@ const Workspace: React.FC = () => {
   const openIssues = (filter?: string) => setModal({ kind: 'issues', filter });
   const workspace = (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto">
+      {!modal && (
+        <ModListFileDrop onFiles={async files => {
+          try {
+            const initialXml = await readModListXml(files);
+            setModal(current => current ?? { kind: 'modlists', initialXml });
+          } catch (error) {
+            mgr.showToast('error', (error as Error).message);
+          }
+        }} />
+      )}
       <TopBar
         activeView={workspaceView}
         multiplayerActive={multiplayerActive}
@@ -472,6 +485,7 @@ const Workspace: React.FC = () => {
 
         {modal?.kind === 'modlists' && (
           <ModListsModal
+            initialXml={modal.initialXml}
             modLists={mgr.modLists}
             activeIds={mgr.activeIds}
             catalogById={mgr.catalogById}

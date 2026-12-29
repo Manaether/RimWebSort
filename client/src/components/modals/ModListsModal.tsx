@@ -8,6 +8,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../../api';
+import type { XmlListDraft } from '../../services/modListXml';
 import type {
   DiagnosticsResult,
   ModListEntry,
@@ -28,6 +29,7 @@ const DRAFT_LIST_ID = '__draft__';
 const SAVED_CONFIG_ID = '__saved_config__';
 
 export interface ModListsModalProps {
+  initialXml?: XmlListDraft;
   modLists: ModListEntry[];
   activeIds: string[];
   catalogById: Record<string, ModRecord>;
@@ -42,6 +44,7 @@ export interface ModListsModalProps {
 }
 
 export const ModListsModal: React.FC<ModListsModalProps> = ({
+  initialXml,
   modLists,
   activeIds,
   catalogById,
@@ -221,7 +224,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
   return (
     <ModalShell
       title="Mod Lists & Profiles"
-      subtitle="Save, load, compare, import from RimSort, or export shareable lists."
+      subtitle="Save, compare or export lists. Drop an XML file anywhere to review it."
       maxWidth="max-w-4xl"
       onClose={requestClose}
       footer={
@@ -237,6 +240,7 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
     >
       <div className="space-y-4 text-xs">
         <ModListTransfer
+          initialXml={initialXml}
           busy={busy}
           runWrite={runWrite}
           activeIds={activeIds}

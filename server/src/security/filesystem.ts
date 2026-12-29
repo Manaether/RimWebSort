@@ -44,11 +44,7 @@ export function confinedFile(root: string, file: string, limit = Infinity) {
   return file;
 }
 
-export function safeXml(xml: string) {
-  if (xml.length > 4 * 1024 * 1024 || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml))
-    throw new Error('Unsupported or oversized XML document.');
-  return xml;
-}
+export { safeXml } from '#shared';
 
 export function imageFile(root: string, file: string) {
   confinedFile(root, file, 12 * 1024 * 1024);

@@ -133,16 +133,73 @@ try {
   await second.waitForSelector(settingsButton);
   console.log('Second tab passed.');
 
+  const importXml = second.getByRole('button', { name: 'Import XML', exact: true });
+  const importName = second.getByPlaceholder('Name for imported list');
+  const xmlPlaceholder = '<ModsConfigData>...</ModsConfigData>';
+  const importText = second.getByPlaceholder(xmlPlaceholder);
+  const droppedXml = '<ModsConfigData><activeMods><li>drop.fixture</li></activeMods></ModsConfigData>';
+  async function dropXml(...names) {
+    const handled = await second.evaluate(({ xml, names }) => {
+      const dataTransfer = new DataTransfer();
+      for (const name of names) dataTransfer.items.add(new File([xml], name, { type: 'text/xml' }));
+      return ['dragover', 'drop'].every(type => !document.body.dispatchEvent(
+        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer })));
+    }, { xml: droppedXml, names });
+    if (!handled) throw Error('Window XML drop did not prevent the default browser action.');
+  }
+  async function checkXmlDraft(xml, name) {
+    await importText.waitFor();
+    await second.waitForFunction(({ placeholder, text }) =>
+      [...document.querySelectorAll('textarea')].some(element =>
+        element.placeholder === placeholder && element.value === text),
+    { placeholder: xmlPlaceholder, text: xml });
+    if (await importName.inputValue() !== name) throw Error('Unexpected XML import list name.');
+    if (store.getModLists().length) throw Error('Loading an XML draft wrote a mod list before Import.');
+  }
+  await dropXml('Workspace.xml');
+  await checkXmlDraft(droppedXml, 'Workspace');
+  await second.keyboard.press('Escape');
+  await importXml.waitFor({ state: 'hidden' });
   await second.getByRole('button', { name: 'Lists & saves' }).click();
   await second.getByText('Mod lists', { exact: true }).click();
-  await second.getByRole('button', { name: 'Import XML' }).click();
-  await second.getByPlaceholder('Name for imported list').fill('Shared list');
-  await second.getByPlaceholder('<ModsConfigData>...</ModsConfigData>').fill(
+  await importXml.waitFor();
+  if (await importText.isVisible()) throw Error('XML import panel was already open before the drop.');
+  await dropXml('Dropped list.XML');
+  await checkXmlDraft(droppedXml, 'Dropped list');
+  await dropXml('A.xml', 'B.xml');
+  await second.getByText('Choose one XML mod list at a time.').waitFor();
+  await checkXmlDraft(droppedXml, 'Dropped list');
+
+  await importName.fill('Pasted list');
+  await importText.fill(droppedXml.replace('drop.fixture', 'paste.fixture'));
+  await importXml.click();
+  await importXml.click();
+  await checkXmlDraft(droppedXml.replace('drop.fixture', 'paste.fixture'), 'Pasted list');
+  await importName.fill('');
+  const picker = second.getByRole('button', { name: 'Import file', exact: true });
+  const xmlInput = second.locator('input[type="file"]');
+  if (await xmlInput.count() !== 1 || await xmlInput.getAttribute('accept') !== '.xml')
+    throw Error('XML import did not expose a single XML file input.');
+  const pickedXml =
     '<ModsConfigData><activeMods><li>already.subscribed</li><li>new.item</li><li>local.only</li></activeMods>' +
     '<!-- RimWebSort:workshop 111 already.subscribed --><!-- RimWebSort:workshop 222 new.item -->' +
-    '<!-- RimWebSort:workshop local local.only --></ModsConfigData>');
+    '<!-- RimWebSort:workshop local local.only --></ModsConfigData>';
+  const [fileChooser] = await Promise.all([second.waitForEvent('filechooser'), picker.click()]);
+  await fileChooser.setFiles({ name: 'Picked list.xml', mimeType: 'text/xml', buffer: Buffer.from(pickedXml) });
+  await checkXmlDraft(pickedXml, 'Picked list');
+  await xmlInput.setInputFiles({ name: 'About.xml', mimeType: 'text/xml', buffer: Buffer.from('<ModMetaData/>') });
+  await second.getByText('Choose a valid ModsConfig.xml or RimSort XML mod list.').waitFor();
+  await checkXmlDraft(pickedXml, 'Picked list');
+
+  await importName.fill('Shared list');
+  await xmlInput.setInputFiles({ name: 'Replacement.xml', mimeType: 'text/xml', buffer: Buffer.from(pickedXml + '\n') });
+  await checkXmlDraft(pickedXml + '\n', 'Shared list');
   await checkActivity(second, 'modlists/import-xml',
     second.getByRole('button', { name: 'Import', exact: true }), 'Importing mod list');
+  const savedLists = store.getModLists();
+  if (savedLists.length !== 1 || savedLists[0].name !== 'Shared list')
+    throw Error('Explicit Import did not save exactly the reviewed XML list.');
+  console.log('XML file picker, window drop and explicit import passed.');
   await second.getByRole('button', { name: 'Subscribe missing Workshop mods' }).click();
   await second.getByText('1 already subscribed.', { exact: false }).waitFor();
   await second.getByText('Skipped (1)', { exact: true }).waitFor();

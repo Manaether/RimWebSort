@@ -1,3 +1,11 @@
+export const MAX_XML_SIZE = 4 * 1024 * 1024;
+
+export function safeXml(xml: string) {
+  if (xml.length > MAX_XML_SIZE || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml))
+    throw new Error('Unsupported or oversized XML document.');
+  return xml;
+}
+
 export interface SecurityOverview {
   retention: number;
   events: { at: string; event: string }[];

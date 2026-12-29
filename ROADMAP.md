@@ -101,6 +101,8 @@ Once integrated, continue with favorites, groups, locks and bulk actions. Reassi
 
 ## P2 · Mod list management
 
+- [x] **XML file import** — Open a mod list from the file picker or drop one XML file onto the workspace or Mod Lists window. Keep paste support, preserve Workshop hints and let the user review the name and XML before creating a saved list.
+
 - [x] **Missing Workshop items in saved lists** — Resolve list members independently of active dependencies, preview subscriptions, skip installed and already subscribed entries, and preserve the draft. Support XML transfer without a local RimSort database.
 
 - [x] **09 · Collapsible groups (M)** — Store named groups per profile using stable mod IDs. Preserve membership and collapsed state when sorting, filtering, saving or switching profiles.

@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { Copy, Download, FilePlus, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Copy, Download, FilePlus, FolderOpen, Upload } from 'lucide-react';
 import { EXPORT_FORMATS, type ExportFormat } from '#shared';
 import { api } from '../../api';
+import { readModListXml } from '../../services/modListXml';
+import { ModListFileDrop } from '../ModListFileDrop';
 import type { ModListsModalProps } from './ModListsModal';
 
 const labels: Record<ExportFormat, string> = {
@@ -11,18 +13,33 @@ const labels: Record<ExportFormat, string> = {
   text: 'Plain Text',
 };
 
-type Props = Pick<ModListsModalProps, 'activeIds' | 'modLists' | 'onUpdateLists' | 'onToast'> & {
+type Props = Pick<ModListsModalProps, 'activeIds' | 'modLists' | 'onUpdateLists' | 'onToast' | 'initialXml'> & {
   busy: boolean;
   runWrite: (operation: () => Promise<void>) => Promise<void>;
 };
 
-export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, busy, runWrite }: Props) {
+export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, busy, runWrite, initialXml }: Props) {
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
-  const [importXmlText, setImportXmlText] = useState('');
-  const [importXmlName, setImportXmlName] = useState('');
-  const [showImportXml, setShowImportXml] = useState(false);
+  const [importXmlText, setImportXmlText] = useState(initialXml?.xml ?? '');
+  const [importXmlName, setImportXmlName] = useState(initialXml?.name ?? '');
+  const [showImportXml, setShowImportXml] = useState(!!initialXml);
+  const [xmlFile, setXmlFile] = useState(initialXml);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const importPanel = useRef<HTMLFieldSetElement>(null);
   const [exportOutput, setExportOutput] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (showImportXml) importPanel.current?.scrollIntoView({ block: 'nearest' });
+  }, [showImportXml, xmlFile]);
+
+  const prepareImport = (files: FileList) => runWrite(async () => {
+    const draft = await readModListXml(files);
+    if (!importXmlName.trim() || importXmlName === xmlFile?.name) setImportXmlName(draft.name);
+    setXmlFile(draft);
+    setImportXmlText(draft.xml);
+    setShowImportXml(true);
+  });
 
   const handleSaveCurrent = () => runWrite(async () => {
     if (!newName.trim()) return;
@@ -49,6 +66,7 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, b
     const created = await api.importXmlList(importXmlName.trim(), importXmlText);
     onUpdateLists([created, ...modLists]);
     setShowImportXml(false);
+    setXmlFile(undefined);
     setImportXmlName('');
     setImportXmlText('');
     onToast('success', `Imported XML list "${created.name}" (${created.activeMods.length} mods)`);
@@ -61,6 +79,7 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, b
 
   return (
     <>
+      <ModListFileDrop disabled={busy} onFiles={prepareImport} />
       <fieldset
         disabled={busy}
         className="rounded-lg border p-3 space-y-2"
@@ -79,6 +98,7 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, b
             </button>
             <button
               onClick={() => setShowImportXml((s) => !s)}
+              aria-expanded={showImportXml}
               className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer hover:brightness-110"
               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
@@ -117,12 +137,36 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, b
 
       {showImportXml && (
         <fieldset
+          ref={importPanel}
           disabled={busy}
           className="rounded-lg border p-3 space-y-2"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
         >
-          <div className="font-semibold">Paste ModsConfig.xml / RimSort XML</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              hidden
+              ref={fileInput}
+              type="file"
+              accept=".xml"
+              onChange={event => {
+                const input = event.currentTarget;
+                if (input.files?.length) void prepareImport(input.files);
+                input.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-semibold cursor-pointer hover:brightness-110"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Import file
+            </button>
+            <span className="text-[var(--text-secondary)]">Drop a file anywhere or paste ModsConfig.xml / RimSort XML below.</span>
+          </div>
           <input
+            aria-label="Name for imported list"
             value={importXmlName}
             onChange={(e) => setImportXmlName(e.target.value)}
             placeholder="Name for imported list"
@@ -130,6 +174,7 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, b
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           />
           <textarea
+            aria-label="Mod list XML"
             rows={4}
             value={importXmlText}
             onChange={(e) => setImportXmlText(e.target.value)}
@@ -147,7 +192,8 @@ export function ModListTransfer({ activeIds, modLists, onUpdateLists, onToast, b
             </button>
             <button
               onClick={() => void handleImportXml()}
-              className="px-2.5 py-1 rounded font-semibold cursor-pointer"
+              disabled={!importXmlName.trim() || !importXmlText.trim()}
+              className="px-2.5 py-1 rounded font-semibold cursor-pointer disabled:opacity-40"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               Import

@@ -4,6 +4,8 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- Drop a mod list XML file onto RimWebSort or choose **Mod lists → Import XML → Import file**. Review the XML and edit the suggested list name before saving.
+
 - **Local Mods** now excludes multiplayer compatibility fixes from its list, counts and bulk actions. Manage them in **Multiplayer → Compat Fixes**.
 
 - **Errors** and **Warnings** moved to the bottom right of every workspace. Select either count to see the matching diagnostics.
