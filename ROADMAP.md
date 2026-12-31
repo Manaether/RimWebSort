@@ -6,7 +6,7 @@ The [security checklist](SECURITY_ROADMAP.md) covers the cross-cutting localhost
 
 ### Additional workflows
 
-- [x] **[Synced lists](docs/synced-lists.md)** builds on Mod Lists, Steamworks and the reviewed Local Mods and Multiplayer installers. Follow a GitHub file or pin its revision. Verify source identities, GitHub commits, Workshop version warnings, cancellation, progress and draft-only loading. Preserve installed extras and Steam subscriptions.
+- [x] **[Synced lists](docs/synced-lists.md)** builds on Mod Lists, Steamworks and the reviewed Local Mods and Multiplayer installers. Follow a GitHub file or pin its revision. Verify source identities, GitHub commits, Workshop version warnings, cancellation, progress and draft-only loading. Skip downloads for verified unchanged files during review. Preserve installed extras and Steam subscriptions.
 
 - [x] **Dedicated server shortcut** opens the official Windows launcher from the Multiplayer header, independently of the draft list. Check the Workshop package and launcher, reject redirected folders and duplicate launches, and allow retry after failure without changing the saved order.
 

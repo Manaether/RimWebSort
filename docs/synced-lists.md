@@ -17,6 +17,12 @@ The JSON contains package IDs, names, source details and order. Workshop entries
 3. Select **Sync** once. Keep the dialog open while RimWebSort subscribes to missing Workshop items, requests current builds from Steam, installs the reviewed GitHub files and checks the library. It adds or enables the required Local Mods and Multiplayer sources. Steam build differences appear as warnings. Check that the configured Workshop folder is the library Steam updates.
 4. **Draft updated** means the ordered list is loaded in RimWebSort. Review the warnings and use **Save** separately when you want to write the order to RimWorld.
 
+## How Review checks GitHub mods
+
+For Local Mods and Multiplayer, RimWebSort compares the installed receipt with the repository, branch, folder and exact commit in the list. When they match, it checks local files against GitHub's file hashes for that commit. Unchanged files skip the download. Review can reuse recently checked file indexes while RimWebSort is running.
+
+Missing, edited or extra runtime files still trigger a replacement review. Sync downloads approved replacements and verifies the installed files again before updating the draft.
+
 ## Recovery
 
 - Mods outside the list leave the draft. Their files and Steam subscriptions stay in place. **Forget** removes only the saved list link.

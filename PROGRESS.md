@@ -4,6 +4,8 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
+- **Synced list review performance** — Matching receipts allow local verification against Git blob IDs. The server caches up to 16 commit trees of up to 1 MiB each for Review. Apply fetches approved replacements independently and verifies every pinned mod. An offline replay across 41 installed mods and 202 files needed seven tree requests on the first review and zero on repeat. Live GitHub latency remains unmeasured.
+
 - **[Synced lists](docs/synced-lists.md)** — Mod Lists can export an ordered draft and follow a GitHub branch or a pinned list commit. A single reviewed sync uses current Workshop builds with warnings and exact per-mod commits for Local Mods and Multiplayer. The progress dialog supports cancellation and retry. The saved load order, unrelated folders and Steam subscriptions stay intact. The browser fixtures use a disposable library and GitHub responses. Steam account operations were simulated. Live multiplayer validation remains open.
 
 - **Dedicated server shortcut** — Multiplayer opens the Windows launcher from the configured RimWorld Multiplayer Workshop folder. The action accepts no path or arguments and checks the package and file before spawning. Chrome and Firefox covered pending, error and retry states with a mock. The installed launcher path resolved successfully. No live server was launched.

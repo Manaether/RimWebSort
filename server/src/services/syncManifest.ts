@@ -100,7 +100,7 @@ function workshopVersion(mod: ModRecord) {
   return typeof version === 'string' ? version.trim() || undefined : undefined;
 }
 
-export function localReceipt(mod: ModRecord) {
+export function localReceipt(mod: Pick<ModRecord, 'path' | 'folderName'>) {
   const filename = path.join(mod.path, MPCOMPAT_META_FILE);
   try {
     const data = JSON.parse(fs.readFileSync(confinedFile(mod.path, filename, 16 * 1024), 'utf8'));

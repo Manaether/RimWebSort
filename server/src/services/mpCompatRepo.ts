@@ -2,7 +2,9 @@ import { classify, sourceTrust, download } from '../security/downloads.js';
 import { confinedFile, directoryVersion, localPath, safeName, safeXml, sha256, writeRoot } from '../security/filesystem.js';
 import type { InstallReview } from '#shared';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { XMLParser } from 'fast-xml-parser';
 import {
   DEFAULT_MPCOMPAT_BRANCH,
@@ -337,19 +339,40 @@ async function fetchRepoTree(
   return { commitSha, items: await fetchCommitTree(owner, repo, commitSha, fetchFn) };
 }
 
+// Per SyncLists instance. Only immutable commit trees, never branch heads or mod contents.
+export type ReviewTrees = Map<string, GitHubTreeItem[]>;
+
 async function fetchCommitTree(
   owner: string,
   repo: string,
   commitSha: string,
   fetchFn: typeof fetch,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  cache?: { trees: ReviewTrees; key: string },
 ): Promise<GitHubTreeItem[]> {
   if (typeof commitSha !== 'string' || !/^[a-f0-9]{40}$/.test(commitSha)) throw new Error('Invalid commit ID.');
+  signal?.throwIfAborted();
+  const cached = cache?.trees.get(cache.key);
+  if (cached) return cached;
   const api = 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo);
   const tree = await download(api + '/git/trees/' + commitSha + '?recursive=1', fetchFn, 8 * 1024 ** 2, signal);
   const data = JSON.parse(tree.toString('utf8')) as GitHubTreeResponse;
   if (data.truncated || !Array.isArray(data.tree)) throw new Error('Incomplete GitHub file tree.');
+  if (cache && tree.length <= 1024 ** 2) {
+    if (cache.trees.size >= 16) cache.trees.delete(cache.trees.keys().next().value!);
+    cache.trees.set(cache.key, data.tree);
+  }
   return data.tree;
+}
+
+// Git identifies a blob by its header and exact bytes, independent of the working tree.
+function matchingBlob(root: string, name: string, sha: string | undefined) {
+  if (!sha || !/^[a-f0-9]{40}$/.test(sha)) return;
+  const file = path.join(root, name);
+  if (!fs.existsSync(file)) return;
+  const bytes = fs.readFileSync(confinedFile(root, file, 32 * 1024 ** 2));
+  const actual = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+  if (actual === sha) return bytes;
 }
 
 async function fetchRawText(
@@ -861,6 +884,10 @@ export interface InstallFixesOptions {
   signal?: AbortSignal;
   // Internal callers supply exact folder names from the validated synchronization list.
   pins?: ReadonlyMap<string, { commit: string; packageId: string }>;
+  pinReview?: {
+    trees: ReviewTrees;
+    matchesReceipt: (folderName: string, targetDir: string) => boolean;
+  };
   folders?: string[];
   items?: MpCompatInstallTarget[];
   repoInput?: string;
@@ -933,7 +960,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
   }
 
   const repoLoads = new Map<string, Promise<MpCompatCacheFile>>();
-  const pinnedLoads = new Map<string, Promise<DiscoveredFolder[]>>();
+  const pinnedLoads = new Map<string, Promise<{ folders: DiscoveredFolder[]; blobs?: Map<string, string> }>>();
   const loadRepoCache = async (slug: string, branch: string): Promise<MpCompatCacheFile> => {
     const key = repoCacheKey(slug, branch);
     const existing = cacheStore?.repos[key];
@@ -963,9 +990,15 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
   for (const target of uniqueTargets) {
     const { folderName, owner, repo, slug, branch } = target;
     opts.onStart?.(folderName);
+    // Cached reviews may have no network waits to service progress and cancellation.
+    if (opts.pinReview) {
+      await setImmediate();
+      opts.signal?.throwIfAborted();
+    }
     let ref: string | null;
     let entry: Pick<CachedRepoEntry, 'repoRoot' | 'treeSha' | 'runtimeFiles' | 'packageIdLower'> | undefined;
     let expectedPackageId: string | undefined;
+    let blobs: Map<string, string> | undefined;
     try {
       if (destinationCounts.get(destinationKey(folderName)) !== 1) {
         throw new Error('Multiple selected sources install into the same local folder.');
@@ -983,11 +1016,16 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
         let pinnedLoad = pinnedLoads.get(pinKey);
         if (!pinnedLoad) {
           const reader = privateGithubFetch(opts.dataDir, slug, branch, fetchFn);
-          pinnedLoad = fetchCommitTree(owner, repo, pin.commit, reader, opts.signal).then(items =>
-            discoverModFolders(items, opts.scope === 'local' ? { name: repo, sha: pin.commit } : undefined));
+          const cache = opts.pinReview && { trees: opts.pinReview.trees, key: pinKey };
+          pinnedLoad = fetchCommitTree(owner, repo, pin.commit, reader, opts.signal, cache).then(items => ({
+            folders: discoverModFolders(items, opts.scope === 'local' ? { name: repo, sha: pin.commit } : undefined),
+            blobs: cache && new Map(items.filter(item => item?.type === 'blob').map(item => [item.path, item.sha])),
+          }));
           pinnedLoads.set(pinKey, pinnedLoad);
         }
-        const folder = (await pinnedLoad).find(item => item.folderName === folderName);
+        const pinned = await pinnedLoad;
+        blobs = pinned.blobs;
+        const folder = pinned.folders.find(item => item.folderName === folderName);
         if (folder) entry = { ...folder, packageIdLower: expectedPackageId };
       } else {
         let repoLoad = repoLoads.get(key);
@@ -1080,10 +1118,14 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       const contents = new Map<string, Buffer>();
       const names = new Set<string>();
       const reader = privateGithubFetch(opts.dataDir, slug, branch, fetchFn);
+      const reuse = existingStat && blobs && opts.pinReview?.matchesReceipt(folderName, targetDir);
       for (const name of runtimeFiles) {
+        opts.signal?.throwIfAborted();
         if (--fileBudget < 0 || names.has(name.toLowerCase())) throw new Error('Too many files or duplicate filename.');
         names.add(name.toLowerCase());
-        const bytes = await fetchRawBytes(owner, repo, ref, entry.repoRoot ? name : folderName + '/' + name, reader, opts.signal);
+        const relative = entry.repoRoot ? name : folderName + '/' + name;
+        const local = reuse ? matchingBlob(targetDir, name, blobs?.get(relative)) : undefined;
+        const bytes = local ?? await fetchRawBytes(owner, repo, ref, relative, reader, opts.signal);
         if ((remaining -= bytes.length) < 0) throw new Error('Installation exceeds 128 MiB.');
         if (/\.xml$/i.test(name)) safeXml(bytes.toString('utf8'));
         files.push({ name, sha256: sha256(bytes), size: bytes.length, kind: classify(name, bytes) });
@@ -1105,7 +1147,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
         replacing: !!existingStat, destination: sha256(JSON.stringify([targetDir, version])) };
       const decision = opts.review(review);
       if (decision === 'preview') continue;
-      if (decision !== 'apply') throw new Error('Review required.');
+      if (decision !== 'apply' || opts.pinReview) throw new Error('Review required.');
       if (directoryVersion(targetDir) !== version) throw new Error('Destination changed. Review again.');
       ensureDir(modsRoot);
       work = fs.mkdtempSync(path.join(modsRoot, '.rimwebsort-'));

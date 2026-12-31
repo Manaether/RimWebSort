@@ -1,12 +1,15 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CORE_ID, SYNC_LIST_FORMAT, type AppSettings, type SyncListManifest } from '#shared';
 import { DataStore } from '../config.js';
+import { history } from '../security/history.js';
 import { createRouteContext } from '../services/catalog.js';
 import { runSteamUgcAction } from '../engine/steamworks.js';
 import { SyncLists } from '../services/syncedLists.js';
+import { syncGitMods } from '../services/syncGitMods.js';
 import { parseList } from '../services/syncManifest.js';
 
 vi.mock('../engine/steamworks.js', () => ({ runSteamUgcAction: vi.fn() }));
@@ -28,7 +31,10 @@ const network: typeof fetch = async input => {
   if (url === 'https://api.github.com/repos/team/lists/commits/main') return Response.json({ sha });
   if (url === 'https://raw.githubusercontent.com/team/lists/' + sha + '/sets/Colony.json') return Response.json(manifest);
   if (url === 'https://api.github.com/repos/team/mods/git/trees/' + git.commit + '?recursive=1')
-    return Response.json({ tree: Object.keys(files).map(name => ({ type: 'blob', path: name, mode: '100644', sha })) });
+    return Response.json({ tree: Object.entries(files).map(([name, body]) => ({
+      type: 'blob', path: name, mode: '100644',
+      sha: createHash('sha1').update('blob ' + Buffer.byteLength(body) + '\0' + body).digest('hex'),
+    })) });
   const base = 'https://raw.githubusercontent.com/team/mods/' + git.commit + '/';
   if (url.startsWith(base) && Object.hasOwn(files, url.slice(base.length))) return new Response(files[url.slice(base.length)]);
   throw new Error('Unexpected request ' + url);
@@ -115,6 +121,66 @@ describe('versioned mod lists', () => {
     expect(sync.list()).toEqual([]);
     expect(fs.readdirSync(settings.localModsPath)).toHaveLength(3);
     expect(steam.filter(x => x !== 'item-state')).toEqual(['subscribe']);
+  });
+
+  async function installedList() {
+    files['Tools/Assemblies/Tools.dll'] = 'original';
+    const sub = sync.save(location);
+    const ready = await finished(sync.preview(sub.id).id);
+    expect((await finished(sync.apply(ready.id).id)).state).toBe('complete');
+    sync = new SyncLists(createRouteContext(store), network);
+    requests = [];
+    return sub;
+  }
+
+  it('checks both scopes against one pinned tree, then reuses the tree and rechecks local bytes', async () => {
+    const sub = await installedList();
+    const again = await finished(sync.preview(sub.id).id);
+    expect(again.review?.installs).toEqual([]);
+    expect(requests.filter(r => r.includes('team/mods/'))).toEqual([
+      'https://api.github.com/repos/team/mods/git/trees/' + git.commit + '?recursive=1',
+    ]);
+    requests = [];
+    const warm = await finished(sync.preview(sub.id).id);
+    expect(warm.review?.installs).toEqual([]);
+    expect(requests.filter(r => r.includes('team/mods/'))).toEqual([]);
+    fs.writeFileSync(path.join(settings.localModsPath, 'Tools/Assemblies/Tools.dll'), 'modified');
+    const failed = await finished(sync.apply(warm.id).id);
+    expect(failed.error).toContain('Could not verify Tools');
+    expect(failed.result).toBeUndefined();
+    const changed = await finished(sync.preview(sub.id).id);
+    expect(changed.review?.installs.map(r => r.folderName)).toEqual(['Tools']);
+    expect(requests.filter(r => r.includes('team/mods/'))).toEqual([
+      'https://raw.githubusercontent.com/team/mods/' + git.commit + '/Tools/Assemblies/Tools.dll',
+    ]);
+    expect((await finished(sync.apply(changed.id).id)).state).toBe('complete');
+    expect(fs.readFileSync(path.join(settings.localModsPath, 'Tools/Assemblies/Tools.dll'), 'utf8')).toBe('original');
+  });
+
+  it('allows the event loop to deliver cancellation during a fully cached local review', async () => {
+    await installedList();
+    const mods = manifest.mods.filter(m => m.source === 'local' || m.source === 'multiplayer');
+    const controller = new AbortController();
+    const mode = { trees: new Map() };
+    await syncGitMods(mods, settings, store.dataDir, network, () => {}, controller.signal, mode);
+    requests = [];
+    const run = syncGitMods(mods, settings, store.dataDir, network, (_phase, done) => {
+      if (done === 0) setImmediate(() => controller.abort());
+    }, controller.signal, mode);
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(requests).toEqual([]);
+  });
+
+  it('still reviews missing files and stale receipts, and enforces blocks on cached commits', async () => {
+    const sub = await installedList();
+    fs.unlinkSync(path.join(settings.localModsPath, 'Tools/Assemblies/Tools.dll'));
+    const receipt = path.join(settings.localModsPath, 'MPCompat_Gear/.rimwebsort-mpcompat.json');
+    fs.writeFileSync(receipt, JSON.stringify({ ...JSON.parse(fs.readFileSync(receipt, 'utf8')), commitSha: sha }));
+    const changed = await finished(sync.preview(sub.id).id);
+    expect(changed.review?.installs.map(r => r.folderName)).toEqual(['Tools', 'MPCompat_Gear']);
+    expect(requests.filter(r => r.includes('raw.githubusercontent.com/team/mods/'))).toHaveLength(2);
+    history(store.dataDir).save({ events: [], retention: 30, sources: { 'team/mods': 'blocked' } });
+    expect((await finished(sync.preview(sub.id).id)).error).toMatch(/blocked/i);
   });
 
   it('pins list files, rejects changed reviewed bytes and never returns a partial draft', async () => {

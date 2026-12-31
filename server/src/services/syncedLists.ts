@@ -9,6 +9,7 @@ import { diagnostic } from '../security/redact.js';
 import { sourceTrust } from '../security/downloads.js';
 import { history } from '../security/history.js';
 import type { RouteContext } from './catalog.js';
+import type { ReviewTrees } from './mpCompatRepo.js';
 import { checkLibrary, exportManifest, locationSchema, resolveList, subscriptionSchema } from './syncManifest.js';
 import { matchesReview, mergeSources, syncGitMods, type ReportSync } from './syncGitMods.js';
 import { inspectSyncWorkshop, syncWorkshop } from './syncWorkshop.js';
@@ -31,6 +32,7 @@ interface Task {
 }
 
 export class SyncLists {
+  private readonly trees: ReviewTrees = new Map();
   private tasks = new Map<string, Task>();
   private file: string;
   constructor(private context: RouteContext, private network: typeof fetch = (url, opts) => fetch(url, opts)) {
@@ -136,9 +138,9 @@ export class SyncLists {
       report('review', 0, steam.length, 'Checking Steam subscriptions');
       const actions = await inspectSyncWorkshop(settings.rimWorldPath, steam, signal);
       signal.throwIfAborted();
-      const files = await syncGitMods(git, settings, store.dataDir, this.network, report, signal);
+      const files = await syncGitMods(git, settings, store.dataDir, this.network, report, signal, { trees: this.trees });
       signal.throwIfAborted();
-      const installs = files.filter(row => !matchesReview(row, state.mods));
+      const installs = files.filter(row => !matchesReview(row, state.mods, git));
       task.plan = { settings, manifest, git, steam, files, expires: Date.now() + reviewLifetime };
       job.review = { name: manifest.name, commit: revision, mods: manifest.mods, ...actions, installs, sources, warnings };
       job.state = 'ready';
@@ -174,13 +176,13 @@ export class SyncLists {
       validate();
       const changed = new Set(review.installs.map(r => r.folderName));
       await syncGitMods(git.filter(m => changed.has(m.folderName)), settings, store.dataDir, this.network,
-        report, signal, review.installs);
+        report, signal, { approved: review.installs });
       report('verify', 0, 0, 'Checking package IDs and installed versions');
       validate();
       const state = this.context.rebuildCache();
       const warnings = checkLibrary(manifest, state.mods, settings, state.gameVersion.majorMinor, true);
       for (const file of files) {
-        if (!matchesReview(file, state.mods)) throw new Error('Could not verify ' + file.folderName + '. Review the list again.');
+        if (!matchesReview(file, state.mods, git)) throw new Error('Could not verify ' + file.folderName + '. Review the list again.');
       }
       const { updated } = mergeSources(settings, git);
       if (!isDeepStrictEqual(settings, updated)) store.saveSettings(updated);

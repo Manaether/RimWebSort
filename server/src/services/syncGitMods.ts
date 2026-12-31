@@ -5,7 +5,7 @@ import type { AppSettings, InstallReview, ModRecord, SyncGitMod, SyncListReview,
 import { confinedFile, sha256 } from '../security/filesystem.js';
 import { sourceTrust } from '../security/downloads.js';
 import { checkLocalModRoots } from './localModRemoval.js';
-import { installMpCompatFixes, isRuntimeModFile } from './mpCompatRepo.js';
+import { installMpCompatFixes, isRuntimeModFile, type ReviewTrees } from './mpCompatRepo.js';
 import { localReceipt } from './syncManifest.js';
 
 export type ReportSync = (phase: SyncPhase, done: number, total: number, detail: string) => void;
@@ -36,13 +36,17 @@ export function mergeSources(settings: AppSettings, mods: SyncGitMod[]) {
   return { sources, updated };
 }
 
+function matchesReceipt(pin: SyncGitMod, targetDir: string) {
+  const meta = localReceipt({ path: targetDir, folderName: pin.folderName });
+  return !!meta && meta.commitSha === pin.commit && meta.repo.toLowerCase() === pin.repo.toLowerCase()
+    && meta.branch === pin.branch && (!meta.scope || meta.scope === pin.source);
+}
+
 // A receipt alone cannot establish that an installation still matches its commit.
-export function matchesReview(review: InstallReview, library: ModRecord[]): boolean {
+export function matchesReview(review: InstallReview, library: ModRecord[], pins: SyncGitMod[]): boolean {
   const mod = library.find(m => m.source === 'local' && m.folderName === review.folderName);
-  if (!mod) return false;
-  const meta = localReceipt(mod);
-  if (!meta || meta.commitSha !== review.commit || meta.repo.toLowerCase() !== review.repo.toLowerCase()
-      || meta.branch !== review.branch) return false;
+  const pin = pins.find(p => p.folderName === review.folderName);
+  if (!mod || !pin || mod.packageIdLower !== pin.packageId.toLowerCase() || !matchesReceipt(pin, mod.path)) return false;
   const expected = new Set(review.files.map(file => file.name));
   const containsExtras = (folder: string): boolean => fs.readdirSync(folder, { withFileTypes: true }).some(entry => {
     const file = path.join(folder, entry.name);
@@ -62,8 +66,9 @@ export function matchesReview(review: InstallReview, library: ModRecord[]): bool
 
 export async function syncGitMods(
   mods: SyncGitMod[], settings: AppSettings, dataDir: string, fetchFn: typeof fetch,
-  report: ReportSync, signal: AbortSignal, approved?: InstallReview[],
+  report: ReportSync, signal: AbortSignal, mode: { trees: ReviewTrees } | { approved: InstallReview[] },
 ) {
+  const approved = 'approved' in mode ? mode.approved : undefined;
   const phase = approved ? 'install' : 'review';
   const reviews: InstallReview[] = [];
   if (mods.length) checkLocalModRoots(settings, dataDir);
@@ -72,9 +77,14 @@ export async function syncGitMods(
   for (const scope of ['local', 'multiplayer'] as const) {
     const group = mods.filter(m => m.source === scope);
     if (!group.length) continue;
+    const pins = new Map(group.map(m => [m.folderName, m]));
     const result = await installMpCompatFixes({
       dataDir, localModsPath: settings.localModsPath, scope, fetchFn, signal, items: group,
-      pins: new Map(group.map(m => [m.folderName, m])),
+      pins,
+      pinReview: 'trees' in mode ? {
+        trees: mode.trees,
+        matchesReceipt: (folder, dir) => matchesReceipt(pins.get(folder)!, dir),
+      } : undefined,
       onStart(folder) {
         signal.throwIfAborted();
         report(phase, started++, mods.length, (approved ? 'Installing ' : 'Checking ') + folder);
