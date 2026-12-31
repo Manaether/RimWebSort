@@ -1,10 +1,11 @@
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CORE_ID, type AppSettings } from '#shared';
+import { COLONY_TOGETHER_WORKSHOP_ID, CORE_ID, MULTIPLAYER_PACKAGE_ID, type AppSettings } from '#shared';
 import { DataStore } from '../config.js';
 import { serializeModsConfigXml } from '../parsers/modsConfigParser.js';
 import { registerActionsRoutes } from '../routes/actions.js';
@@ -73,6 +74,82 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   if (root) fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('dedicated server shortcut', () => {
+  const action = 'launch-dedicated-server';
+
+  function serverFiles(id: string = MULTIPLAYER_PACKAGE_ID) {
+    install(settings.workshopPath, COLONY_TOGETHER_WORKSHOP_ID, id);
+    const folder = path.join(settings.workshopPath, COLONY_TOGETHER_WORKSHOP_ID, 'Server');
+    fs.mkdirSync(folder, { recursive: true });
+    const exe = path.join(folder, 'Start-Server.exe');
+    fs.writeFileSync(exe, 'fixture');
+    return exe;
+  }
+
+  function fakeLauncher(event: 'spawn' | 'error') {
+    const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    vi.mocked(spawn).mockImplementationOnce(() => {
+      queueMicrotask(() => child.emit(event, new Error('private path')));
+      return child as unknown as ChildProcess;
+    });
+    return child;
+  }
+
+  beforeEach(() => {
+    vi.spyOn(os, 'platform').mockReturnValue('win32');
+  });
+
+  it('only opens the Workshop launcher and leaves the saved list and game arguments alone', async () => {
+    const exe = serverFiles();
+    settings.launchArgs = '-noSound';
+    const saved = fs.readFileSync(settings.configPath, 'utf8');
+    const child = fakeLauncher('spawn');
+    expect(await post(action, {})).toEqual({ ok: true });
+    expect(spawn).toHaveBeenCalledWith(exe, [], {
+      cwd: path.dirname(exe), detached: true, stdio: 'ignore', shell: false,
+    });
+    expect(child.unref).toHaveBeenCalledOnce();
+    await post(action, {}, 409);
+    expect(spawn).toHaveBeenCalledOnce();
+    child.emit('close', 0);
+    fakeLauncher('spawn');
+    await post(action, {});
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(openPathWithShell).not.toHaveBeenCalled();
+    expect(fs.readFileSync(settings.configPath, 'utf8')).toBe(saved);
+  });
+
+  it('refuses custom commands, missing files, other packages and unsupported systems', async () => {
+    await post(action, { exe: 'other.exe', args: ['--test'] }, 400);
+    await post(action, {}, 404);
+    serverFiles('another.package');
+    await post(action, {}, 409);
+    serverFiles();
+    vi.mocked(os.platform).mockReturnValue('linux');
+    await post(action, {}, 400);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('rejects a redirected Server folder', async () => {
+    install(settings.workshopPath, COLONY_TOGETHER_WORKSHOP_ID, MULTIPLAYER_PACKAGE_ID);
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'Start-Server.exe'), 'fixture');
+    fs.symlinkSync(outside, path.join(settings.workshopPath, COLONY_TOGETHER_WORKSHOP_ID, 'Server'), 'junction');
+    await post(action, {}, 409);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('reports spawn errors without exposing paths and allows a retry', async () => {
+    serverFiles();
+    fakeLauncher('error');
+    const result = await post(action, {}, 500);
+    expect(result.error).not.toContain('private path');
+    fakeLauncher('spawn');
+    await post(action, {});
+  });
 });
 
 describe('launch copy checks', () => {

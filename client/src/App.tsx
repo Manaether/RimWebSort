@@ -494,6 +494,7 @@ const Workspace: React.FC = () => {
             diagnostics={mgr.diagnostics}
             onUpdateLists={mgr.setModLists}
             onRefresh={mgr.refreshAll}
+            onSynced={mgr.loadSyncedDraft}
             onLoadList={(ids, name) => {
               const matched = mgr.modLists.find(
                 (l) => l.name === name && l.activeMods.length === ids.length

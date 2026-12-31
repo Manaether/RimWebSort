@@ -24,7 +24,8 @@ app.use(security.boundary);
 app.use('/api', (req, res, next) => {
   const action = req.path;
   if (['/actions/delete-mod', '/actions/steam-ugc', '/multiplayer/compat-fixes/install', '/multiplayer/compat-fixes/remove',
-    '/settings', '/actions/freeze-mod', '/actions/frozen-switch', '/workshop/download', '/app-update/apply', '/mods-config/save', '/textures/job', '/actions/launch-game'].includes(action)
+    '/settings', '/actions/freeze-mod', '/actions/frozen-switch', '/workshop/download', '/app-update/apply', '/mods-config/save', '/textures/job',
+    '/actions/launch-game', '/actions/launch-dedicated-server'].includes(action)
     && req.method !== 'GET') {
     res.once('finish', () => audit.log(action.slice(1) + (res.statusCode < 400 ? ' completed' : ' refused')));
   }

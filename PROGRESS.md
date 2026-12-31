@@ -4,6 +4,10 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 
 ## Current state
 
+- **[Synced lists](docs/synced-lists.md)** — Mod Lists can export an ordered draft and follow a GitHub branch or a pinned list commit. A single reviewed sync uses current Workshop builds with warnings and exact per-mod commits for Local Mods and Multiplayer. The progress dialog supports cancellation and retry. The saved load order, unrelated folders and Steam subscriptions stay intact. The browser fixtures use a disposable library and GitHub responses. Steam account operations were simulated. Live multiplayer validation remains open.
+
+- **Dedicated server shortcut** — Multiplayer opens the Windows launcher from the configured RimWorld Multiplayer Workshop folder. The action accepts no path or arguments and checks the package and file before spawning. Chrome and Firefox covered pending, error and retry states with a mock. The installed launcher path resolved successfully. No live server was launched.
+
 - **XML file import** — The workspace and Mod Lists accept a dropped XML file. The file picker and paste editor share the same review step. Only **Import** saves a list. Loading it into the active draft remains a separate action.
 
 - **Local Mods separation** — Local Mods excludes MPCompat folders, package IDs and fixes from the cached catalogs of enabled Multiplayer sources. The full Mod List stays unchanged. Chrome verified switching between the two catalogs after installing both a standard and a custom-named fix.
@@ -27,7 +31,7 @@ This file is the short resume point for work that spans sessions. Keep detailed 
 - **Firefox** — Reproduced 403 responses during diagnostics and DLL scans. Local requests now send the loopback origin with a root-only referrer. The server still rejects null and foreign origins. The Windows build runs the browser fixture in Chrome and Firefox.
 - **Branch** — The GitHub mod workspace, security and library changes build on `main` at `9f38acc`. Local settings and GitHub CLI source permissions stay in the ignored data directory.
 - **Completed** — Added an in-app **Update RimWebSort** button (`TopBar` + `SettingsModal` + `AppUpdateModal`), shared contract (`shared/appUpdate.ts`), backend updater service (`server/src/services/appUpdater.ts`) with staged builds, rollback-safe swap, dev hot-reload mode, and detached Windows-safe production restart finisher, plus `/api/app-update/{status,check,apply}` routes. Previously replaced `MultiplayerModal` with a refonted top-level **Multiplayer** workspace tab: slim 1-row header with core Multiplayer/Harmony pill toggles, 4 focused sections (**Compat Fixes**, **Host Settings**, **Player Sync**, **Diagnostics**), dynamic prioritized multi-repo `MPCompat_*` GitHub sources (`mpCompatRepos` with v2 per-repo cache and alternate-source installs), compact scannable compat rows, and `HostSettingsPanel` with toggle switches and ColonyTogether enum dropdowns. Prior Wave 2 covered content conflict analysis (#05), sorting explanations (#40) and interactive cycle resolution (#41).
-- **Last updated** — `2026-12-28`
+- **Last updated** — `2026-12-31`
 
 ## Local Mods and MPCompat
 

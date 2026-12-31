@@ -5,6 +5,7 @@ import { registerSecurityRoutes } from './security.js';
 import { createRouteContext } from '../services/catalog.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerModListsRoutes } from './modLists.js';
+import { registerSyncedListsRoutes } from './syncedLists.js';
 import { registerSettingsRoutes } from './settings.js';
 import { registerGameFilesRoutes } from './gameFiles.js';
 import { registerBisectRoutes } from './bisect.js';
@@ -22,6 +23,7 @@ export function createApiRouter(store: DataStore, appUpdateOptions?: AppUpdateRo
   registerSecurityRoutes(router, context);
   registerCatalogRoutes(router, context);
   registerModListsRoutes(router, context);
+  registerSyncedListsRoutes(router, context);
   registerSettingsRoutes(router, context);
   registerGameFilesRoutes(router, context);
   registerBisectRoutes(router, context);

@@ -52,6 +52,18 @@ try {
     res.json({ ok: true, action: 'subscribe', results: req.body.workshopIds.map(workshopId =>
       ({ workshopId, ok: true, failed: false, timedOut: false })) });
   });
+  let releaseLauncher;
+  const launcherGate = new Promise(resolve => { releaseLauncher = resolve; });
+  const launcherRequests = [];
+  app.post('/api/actions/launch-dedicated-server', async (req, res) => {
+    launcherRequests.push(req.body);
+    if (launcherRequests.length === 1) {
+      await launcherGate;
+      res.status(404).json({ error: 'Test dedicated server launcher is missing' });
+      return;
+    }
+    res.json({ ok: true });
+  });
   app.use('/api', createApiRouter(store));
   app.use(express.static('dist/client'), safeError);
   browser = process.argv.includes('--firefox')
@@ -266,6 +278,21 @@ try {
     await table.getByText('Spare mod', { exact: true }).waitFor();
     console.log('Filtered local selection and reviewed force resync passed.');
     await second.getByRole('tab', { name: 'Multiplayer' }).click();
+    const launchServer = second.getByRole('button', { name: 'Launch server', exact: true });
+    try {
+      await launchServer.click();
+      const opening = second.getByRole('button', { name: 'Opening launcher…' });
+      await opening.waitFor();
+      if (!await opening.isDisabled()) throw Error('Server launcher allowed a duplicate click.');
+    } finally {
+      releaseLauncher();
+    }
+    await second.getByRole('alert').filter({ hasText: 'Test dedicated server launcher is missing' }).waitFor();
+    await launchServer.click();
+    await second.getByRole('status').filter({ hasText: 'Dedicated server launcher opened' }).waitFor();
+    if (JSON.stringify(launcherRequests) !== '[{},{}]')
+      throw Error('Server launcher requests included unexpected data or were duplicated.');
+    console.log('Dedicated server launcher progress, error and retry passed with a mock.');
     await second.getByRole('button', { name: 'Sources (0/1)' }).click();
     await second.getByText('Example/Compat@main').waitFor();
     await second.getByRole('tab', { name: 'Local Mods' }).click();
@@ -365,6 +392,44 @@ try {
     await compat.getByLabel('Toggle Animals bridge').waitFor();
     await compat.getByLabel('Toggle Research bridge').waitFor();
     console.log('Installed multiplayer fixes stay in the Multiplayer workspace.');
+    const configBefore = fs.readFileSync(settings.configPath);
+    const core = path.join(settings.rimWorldPath, 'Data/Core/About/About.xml');
+    fs.mkdirSync(path.dirname(core), { recursive: true });
+    fs.writeFileSync(core, '<ModMetaData><name>Core</name><packageId>ludeon.rimworld</packageId></ModMetaData>');
+    const listMods = [
+      { source: 'official', name: 'Core', packageId: 'ludeon.rimworld' },
+      { source: 'local', name: 'Test local mod', packageId: 'sample.local', repo: 'Example/Mods',
+        branch: 'main', folderName: 'Mods', commit },
+    ];
+    github.set('https://raw.githubusercontent.com/Example/Mods/' + commit + '/rimwebsort.json',
+      JSON.stringify({ format: 'rimwebsort-sync-v1', name: 'Campaign', gameVersion: '1.7', mods: listMods }));
+    const button = name => second.getByRole('button', { name, exact: true });
+    await button('Lists & saves').click();
+    await second.getByText('Mod lists', { exact: true }).click();
+    await button('Synced lists').click();
+    await button('New subscription').click();
+    await second.getByLabel('GitHub repository', { exact: true }).fill('Example/Mods');
+    await button('Save subscription').click();
+    await button('Review changes').click();
+    await second.getByRole('progressbar', { name: /progress/ }).waitFor();
+    await button('Pin this revision').click();
+    await button('Revision pinned').waitFor();
+    if (fs.existsSync(installed)) throw Error('List review installed a mod.');
+    await button('Sync').click();
+    await second.getByText('Draft updated', { exact: true }).waitFor();
+    await button('Subscriptions').click();
+    await second.getByLabel('List name', { exact: true }).fill('Round trip');
+    const exportedList = second.waitForEvent('download');
+    await button('Export JSON').click();
+    const list = JSON.parse(fs.readFileSync(await (await exportedList).path(), 'utf8'));
+    if (list.mods.map(m => m.packageId).join() !== 'ludeon.rimworld,sample.local' || list.mods[1].commit !== commit)
+      throw Error('Draft did not preserve the reviewed order and revision.');
+    await button('Forget').click();
+    await button('Forget link').click();
+    await button('Review changes').waitFor({ state: 'hidden' });
+    if (!fs.existsSync(installed) || !fs.readFileSync(settings.configPath).equals(configBefore))
+      throw Error('Sync or forget removed a mod or changed the game configuration.');
+    console.log('Synced list review, pin, install, draft-only export and forget passed.');
   } finally {
     globalThis.fetch = originalFetch;
   }

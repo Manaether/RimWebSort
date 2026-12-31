@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Copy,
+  ChevronRight,
   GitCompare,
   Layers,
+  Link2,
   Pencil,
   Trash2,
 } from 'lucide-react';
@@ -24,6 +26,7 @@ import {
 import { ModalShell } from './ModalShell';
 import { ModListTransfer } from './ModListTransfer';
 import { ListWorkshop } from './ListWorkshop';
+import { SyncedListsDialog } from './SyncedListsDialog';
 
 const DRAFT_LIST_ID = '__draft__';
 const SAVED_CONFIG_ID = '__saved_config__';
@@ -39,6 +42,7 @@ export interface ModListsModalProps {
   onUpdateLists: (lists: ModListEntry[]) => void;
   onRefresh?: () => Promise<void>;
   onLoadList: (activeMods: string[], name: string) => void;
+  onSynced: (activeMods: string[], modKeys: string[]) => Promise<void>;
   onClose: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
@@ -54,9 +58,11 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
   onUpdateLists,
   onRefresh,
   onLoadList,
+  onSynced,
   onClose,
   onToast,
 }) => {
+  const [syncedListsOpen, setSyncedListsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [subscribing, setSubscribing] = useState(false);
   const pendingWrite = useRef(false);
@@ -221,6 +227,13 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
     selectedReplace.size > 0 ||
     adoptTargetOrder;
 
+  if (syncedListsOpen) {
+    return (
+      <SyncedListsDialog activeIds={activeIds} catalogById={catalogById} onSynced={onSynced}
+        onBack={() => setSyncedListsOpen(false)} onClose={onClose} />
+    );
+  }
+
   return (
     <ModalShell
       title="Mod Lists & Profiles"
@@ -239,6 +252,23 @@ export const ModListsModal: React.FC<ModListsModalProps> = ({
       }
     >
       <div className="space-y-4 text-xs">
+        <button
+          type="button"
+          disabled={busy}
+          aria-label="Synced lists"
+          onClick={() => setSyncedListsOpen(true)}
+          className="flex w-full items-center gap-3 rounded-lg border p-3 text-left cursor-pointer hover:brightness-110 disabled:opacity-50"
+          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--accent)' }}
+        >
+          <div className="rounded-md p-2" style={{ backgroundColor: 'var(--info-bg)', color: 'var(--accent)' }}>
+            <Link2 size={17} aria-hidden />
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Synced lists</span>
+            <span className="block" style={{ color: 'var(--text-muted)' }}>Follow a GitHub mod list or export your draft to share.</span>
+          </div>
+          <ChevronRight className="shrink-0" size={16} style={{ color: 'var(--accent)' }} aria-hidden />
+        </button>
         <ModListTransfer
           initialXml={initialXml}
           busy={busy}

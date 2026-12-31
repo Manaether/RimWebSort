@@ -6,6 +6,10 @@ The [security checklist](SECURITY_ROADMAP.md) covers the cross-cutting localhost
 
 ### Additional workflows
 
+- [x] **[Synced lists](docs/synced-lists.md)** builds on Mod Lists, Steamworks and the reviewed Local Mods and Multiplayer installers. Follow a GitHub file or pin its revision. Verify source identities, GitHub commits, Workshop version warnings, cancellation, progress and draft-only loading. Preserve installed extras and Steam subscriptions.
+
+- [x] **Dedicated server shortcut** opens the official Windows launcher from the Multiplayer header, independently of the draft list. Check the Workshop package and launcher, reject redirected folders and duplicate launches, and allow retry after failure without changing the saved order.
+
 - [x] **MPCompat build tracking** builds on the GitHub catalog and library scanner. Compare patch, target, game and ColonyTogether builds on rescan. Check identical version labels with changed DLLs, historical matches, multiple installed copies, missing evidence, separate offline/live outcomes and JSON export. Keep install actions independent of the result.
 
 - [x] **Bulk local mod management** supports filtered table selection in Local Mods and Compat Fixes, fresh reviewed GitHub downloads and recoverable local removal. Verify cancellation, mixed source eligibility, stale reviews, backups and Workshop isolation. Keep multiplayer fixes out of the Local Mods table, counts and bulk selection after installation.

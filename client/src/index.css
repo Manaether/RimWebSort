@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+@media (prefers-reduced-motion: no-preference) {
+  .sync-pending {
+    animation: sync-pending 1.35s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes sync-pending {
+  to { transform: translateX(178%); }
+}
+
 .mod-workspace {
   display: grid;
   flex: 1;

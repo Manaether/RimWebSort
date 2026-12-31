@@ -1,10 +1,12 @@
-import { gameExecutable, launchArguments } from '../security/processExecution.js';
+import { dedicatedServerExecutable, gameExecutable, launchArguments } from '../security/processExecution.js';
 import { confinedFile } from '../security/filesystem.js';
 import type { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { parseBody } from './parseBody.js';
 import type { RouteContext } from '../services/catalog.js';
 import fs from 'node:fs';
+import os from 'node:os';
+import { once } from 'node:events';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { FOLDER_KINDS, STEAM_APP_ID } from '#shared';
@@ -195,6 +197,43 @@ export function registerActionsRoutes(router: Router, { store, getState, invalid
       res.json({ ok: true, destPath });
     } catch (error) {
       freezeError(res, error);
+    }
+  });
+
+  let serverLauncher: ReturnType<typeof spawn> | undefined;
+  router.post('/actions/launch-dedicated-server', async (req: Request, res: Response) => {
+    if (!parseBody(z.strictObject({}), req.body, res)) return;
+    if (os.platform() !== 'win32') {
+      res.status(400).json({ error: 'The dedicated server launcher requires Windows.' });
+      return;
+    }
+    if (serverLauncher) {
+      res.status(409).json({ error: 'The dedicated server launcher is already open.' });
+      return;
+    }
+    let exe: string | null;
+    try {
+      exe = dedicatedServerExecutable(store.getSettings().workshopPath);
+    } catch {
+      res.status(409).json({ error: 'Cannot verify the RimWorld Multiplayer Workshop installation. Check your Workshop folder.' });
+      return;
+    }
+    if (!exe) {
+      res.status(404).json({ error: 'Start-Server.exe is missing. Install or update RimWorld Multiplayer in Steam Workshop.' });
+      return;
+    }
+    try {
+      const child = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', shell: false });
+      serverLauncher = child;
+      child.once('close', () => {
+        if (serverLauncher === child) serverLauncher = undefined;
+      });
+      await once(child, 'spawn');
+      child.unref();
+      res.json({ ok: true });
+    } catch {
+      serverLauncher = undefined;
+      res.status(500).json({ error: 'Could not open the dedicated server launcher. Check Windows permissions and try again.' });
     }
   });
 

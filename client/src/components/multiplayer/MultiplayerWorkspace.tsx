@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COLONY_TOGETHER_WORKSHOP_ID,
   HARMONY_PACKAGE_ID,
   MULTIPLAYER_PACKAGE_ID,
 } from '#shared';
-import { RefreshCw, Users } from 'lucide-react';
+import { RefreshCw, Server, Users } from 'lucide-react';
 import { api } from '../../api';
 import { useReport } from '../../hooks/useReport';
 import { localMetrics } from '../../services/localMetrics';
@@ -63,6 +63,8 @@ export const MultiplayerWorkspace: React.FC<MultiplayerWorkspaceProps> = ({
     isAuditSubTab(initialTab) ? initialTab : 'audit'
   );
   const [copyingWorkshop, setCopyingWorkshop] = useState(false);
+  const [launchingServer, setLaunchingServer] = useState(false);
+  const serverLaunchPending = useRef(false);
 
   useEffect(() => {
     if (isAuditSubTab(initialTab)) {
@@ -96,6 +98,22 @@ export const MultiplayerWorkspace: React.FC<MultiplayerWorkspaceProps> = ({
   const harmonyMod = catalogById[HARMONY_PACKAGE_ID];
   const mpActive = Boolean(multiplayerMod && activeSet.has(multiplayerMod.packageIdLower));
   const harmonyActive = activeSet.has(HARMONY_PACKAGE_ID);
+
+  const handleLaunchServer = async () => {
+    if (serverLaunchPending.current) return;
+    serverLaunchPending.current = true;
+    setLaunchingServer(true);
+    try {
+      const { ok } = await api.launchDedicatedServer();
+      if (!ok) throw new Error('Could not open the dedicated server launcher');
+      onToast('info', 'Dedicated server launcher opened');
+    } catch (error) {
+      onToast('error', error instanceof Error ? error.message : 'Could not open the dedicated server launcher');
+    } finally {
+      serverLaunchPending.current = false;
+      setLaunchingServer(false);
+    }
+  };
 
   const handleCopyWorkshopIds = async () => {
     setCopyingWorkshop(true);
@@ -179,6 +197,23 @@ export const MultiplayerWorkspace: React.FC<MultiplayerWorkspaceProps> = ({
                 else onEnableMods([HARMONY_PACKAGE_ID]);
               }}
             />
+
+            <button
+              type="button"
+              onClick={handleLaunchServer}
+              disabled={launchingServer}
+              aria-busy={launchingServer}
+              title="Open the ColonyTogether dedicated server launcher"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border cursor-pointer disabled:cursor-wait disabled:opacity-50 btn-transition whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-strong)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Server className="w-3 h-3" aria-hidden="true" />
+              {launchingServer ? 'Opening launcher…' : 'Launch server'}
+            </button>
           </div>
 
           <nav className="flex flex-wrap items-center gap-1" aria-label="Multiplayer sections">

@@ -8,6 +8,7 @@ export * from './frozen.js';
 export type * from './snapshots.js';
 export * from './portablePacks.js';
 export * from './multiplayer.js';
+export * from './syncedLists.js';
 export * from './appUpdate.js';
 
 export * from './security.js';

@@ -4,6 +4,10 @@ User-facing changes are recorded here. Entries in Unreleased move under a versio
 
 ## Unreleased
 
+- [Synced lists](docs/synced-lists.md) lets players export a draft, follow a GitHub branch or pin a revision, and review Workshop and repository changes together. One sync installs the requested versions, flags Steam differences and loads the ordered draft. Existing mods and subscriptions stay in place. Saving to RimWorld remains a separate action.
+
+- On Windows, **Multiplayer → Launch server** opens the dedicated server launcher included with the Steam Workshop version of RimWorld Multiplayer. Choose the save and start the server in that window. Your draft mod list stays unchanged.
+
 - Drop a mod list XML file onto RimWebSort or choose **Mod lists → Import XML → Import file**. Review the XML and edit the suggested list name before saving.
 
 - **Local Mods** now excludes multiplayer compatibility fixes from its list, counts and bulk actions. Manage them in **Multiplayer → Compat Fixes**.

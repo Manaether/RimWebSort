@@ -11,9 +11,11 @@ export function sourceTrust(dataDir: string, repo: string, branch: string) {
     ? 'built-in' as const : 'unverified' as const;
 }
 
-export async function download(url: string, fetchFn: typeof fetch, limit: number) {
+export async function download(url: string, fetchFn: typeof fetch, limit: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(20000);
   const res = await fetchFn(url, { headers: { 'User-Agent': 'RimWebSort' },
-    signal: AbortSignal.timeout(20000), redirect: 'error' });
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout, redirect: 'error' });
   if (!res.ok || !res.body || Number(res.headers.get('content-length')) > limit) {
     await res.body?.cancel();
     throw new Error('Download refused or too large (HTTP ' + res.status + ').');

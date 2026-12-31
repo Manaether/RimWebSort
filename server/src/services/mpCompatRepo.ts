@@ -98,6 +98,7 @@ interface MpCompatCacheStoreV2 {
 }
 
 interface InstalledMetaFile {
+  scope?: GithubModScope;
   repo: string;
   branch: string;
   folderName: string;
@@ -333,11 +334,22 @@ async function fetchRepoTree(
   const api = 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo);
   const commit = await download(api + '/commits/' + encodeURIComponent(branch), fetchFn, 4 * 1024 ** 2);
   const commitSha = JSON.parse(commit.toString('utf8')).sha;
+  return { commitSha, items: await fetchCommitTree(owner, repo, commitSha, fetchFn) };
+}
+
+async function fetchCommitTree(
+  owner: string,
+  repo: string,
+  commitSha: string,
+  fetchFn: typeof fetch,
+  signal?: AbortSignal
+): Promise<GitHubTreeItem[]> {
   if (typeof commitSha !== 'string' || !/^[a-f0-9]{40}$/.test(commitSha)) throw new Error('Invalid commit ID.');
-  const tree = await download(api + '/git/trees/' + commitSha + '?recursive=1', fetchFn, 8 * 1024 ** 2);
+  const api = 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo);
+  const tree = await download(api + '/git/trees/' + commitSha + '?recursive=1', fetchFn, 8 * 1024 ** 2, signal);
   const data = JSON.parse(tree.toString('utf8')) as GitHubTreeResponse;
   if (data.truncated || !Array.isArray(data.tree)) throw new Error('Incomplete GitHub file tree.');
-  return { commitSha, items: data.tree };
+  return data.tree;
 }
 
 async function fetchRawText(
@@ -356,10 +368,11 @@ async function fetchRawBytes(
   repo: string,
   ref: string,
   relPath: string,
-  fetchFn: typeof fetch
+  fetchFn: typeof fetch,
+  signal?: AbortSignal
 ): Promise<Buffer> {
   const url = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${encodeGitHubPath(relPath)}`;
-  return download(url, fetchFn, 32 * 1024 ** 2);
+  return download(url, fetchFn, 32 * 1024 ** 2, signal);
 }
 
 interface DiscoveredFolder {
@@ -844,6 +857,10 @@ export interface InstallFixesOptions {
   scope?: GithubModScope;
   forceRefresh?: boolean;
   review: (review: InstallReview) => 'preview' | 'apply';
+  onStart?: (folderName: string) => void;
+  signal?: AbortSignal;
+  // Internal callers supply exact folder names from the validated synchronization list.
+  pins?: ReadonlyMap<string, { commit: string; packageId: string }>;
   folders?: string[];
   items?: MpCompatInstallTarget[];
   repoInput?: string;
@@ -905,7 +922,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
     throw new Error('No mod folders were requested.');
   }
 
-  const cacheStore = readCacheStore(opts.dataDir, opts.scope);
+  const cacheStore = opts.pins ? undefined : readCacheStore(opts.dataDir, opts.scope);
   const backupsRoot = localPath(path.join(opts.dataDir, 'mpcompat-backups'));
   const destinationCounts = new Map<string, number>();
   const destinationKey = (folderName: string) => process.platform === 'win32' || process.platform === 'darwin'
@@ -916,9 +933,10 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
   }
 
   const repoLoads = new Map<string, Promise<MpCompatCacheFile>>();
+  const pinnedLoads = new Map<string, Promise<DiscoveredFolder[]>>();
   const loadRepoCache = async (slug: string, branch: string): Promise<MpCompatCacheFile> => {
     const key = repoCacheKey(slug, branch);
-    const existing = cacheStore.repos[key];
+    const existing = cacheStore?.repos[key];
     if (existing && !opts.forceRefresh) return existing;
 
     const refreshed = await fetchSingleRepo(
@@ -944,19 +962,43 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
 
   for (const target of uniqueTargets) {
     const { folderName, owner, repo, slug, branch } = target;
-    let cache: MpCompatCacheFile;
+    opts.onStart?.(folderName);
+    let ref: string | null;
+    let entry: Pick<CachedRepoEntry, 'repoRoot' | 'treeSha' | 'runtimeFiles' | 'packageIdLower'> | undefined;
+    let expectedPackageId: string | undefined;
     try {
       if (destinationCounts.get(destinationKey(folderName)) !== 1) {
         throw new Error('Multiple selected sources install into the same local folder.');
       }
       if (sourceTrust(opts.dataDir, slug, branch) === 'blocked') throw new Error('Repository blocked in Security.');
       const key = repoCacheKey(slug, branch);
-      let repoLoad = repoLoads.get(key);
-      if (!repoLoad) {
-        repoLoad = loadRepoCache(slug, branch);
-        repoLoads.set(key, repoLoad);
+      if (opts.pins) {
+        const pin = opts.pins.get(folderName);
+        if (!pin || !/^[a-f0-9]{40}$/.test(pin.commit) || !pin.packageId.trim()) {
+          throw new Error('Pinned install requires a commit and package ID for the requested folder.');
+        }
+        expectedPackageId = pin.packageId.trim().toLowerCase();
+        ref = pin.commit;
+        const pinKey = `${key}/${pin.commit}`;
+        let pinnedLoad = pinnedLoads.get(pinKey);
+        if (!pinnedLoad) {
+          const reader = privateGithubFetch(opts.dataDir, slug, branch, fetchFn);
+          pinnedLoad = fetchCommitTree(owner, repo, pin.commit, reader, opts.signal).then(items =>
+            discoverModFolders(items, opts.scope === 'local' ? { name: repo, sha: pin.commit } : undefined));
+          pinnedLoads.set(pinKey, pinnedLoad);
+        }
+        const folder = (await pinnedLoad).find(item => item.folderName === folderName);
+        if (folder) entry = { ...folder, packageIdLower: expectedPackageId };
+      } else {
+        let repoLoad = repoLoads.get(key);
+        if (!repoLoad) {
+          repoLoad = loadRepoCache(slug, branch);
+          repoLoads.set(key, repoLoad);
+        }
+        const cache = await repoLoad;
+        ref = cache.commitSha;
+        entry = cache.entries.find(e => e.folderName === folderName);
       }
-      cache = await repoLoad;
     } catch (err) {
       results.push({
         folderName,
@@ -969,7 +1011,6 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       continue;
     }
 
-    const entry = cache.entries.find((e) => e.folderName === folderName);
     if (!entry) {
       results.push({
         folderName,
@@ -977,7 +1018,9 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
         branch,
         ok: false,
         action: 'failed',
-        error: `Mod folder not found in ${slug}@${branch} catalog.`,
+        error: opts.pins
+          ? `Mod folder not found at pinned commit ${ref} in ${slug}.`
+          : `Mod folder not found in ${slug}@${branch} catalog.`,
       });
       continue;
     }
@@ -1021,7 +1064,6 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       continue;
     }
 
-    const ref = cache.commitSha;
     let work: string | undefined;
     let backupName: string | undefined;
     try {
@@ -1031,6 +1073,9 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       const existingPackageId = existingAbout
         ? parseAboutXml(fs.readFileSync(confinedFile(targetDir, existingAbout, 4 * 1024 ** 2), 'utf8'), '').packageId.toLowerCase()
         : '';
+      if (expectedPackageId && existingStat && existingPackageId !== expectedPackageId) {
+        throw new Error('The local folder does not have the pinned mod package ID.');
+      }
       const files: InstallReview['files'] = [];
       const contents = new Map<string, Buffer>();
       const names = new Set<string>();
@@ -1038,7 +1083,7 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       for (const name of runtimeFiles) {
         if (--fileBudget < 0 || names.has(name.toLowerCase())) throw new Error('Too many files or duplicate filename.');
         names.add(name.toLowerCase());
-        const bytes = await fetchRawBytes(owner, repo, ref, entry.repoRoot ? name : folderName + '/' + name, reader);
+        const bytes = await fetchRawBytes(owner, repo, ref, entry.repoRoot ? name : folderName + '/' + name, reader, opts.signal);
         if ((remaining -= bytes.length) < 0) throw new Error('Installation exceeds 128 MiB.');
         if (/\.xml$/i.test(name)) safeXml(bytes.toString('utf8'));
         files.push({ name, sha256: sha256(bytes), size: bytes.length, kind: classify(name, bytes) });
@@ -1048,6 +1093,9 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       const downloadedPackageId = aboutFile
         ? parseAboutXml(contents.get(aboutFile)!.toString('utf8'), '').packageId.toLowerCase()
         : '';
+      if (expectedPackageId && downloadedPackageId !== expectedPackageId) {
+        throw new Error('Downloaded About.xml does not have the pinned mod package ID.');
+      }
       if (existingPackageId && existingPackageId !== downloadedPackageId) {
         throw new Error('The local folder belongs to a different mod package.');
       }
@@ -1071,11 +1119,12 @@ export async function installMpCompatFixes(opts: InstallFixesOptions): Promise<M
       }
 
       const meta: InstalledMetaFile = {
+        scope: opts.scope ?? 'multiplayer',
         repo: slug,
         branch,
         folderName,
         treeSha: entry.treeSha,
-        commitSha: cache.commitSha ?? null,
+        commitSha: ref,
         installedAt: new Date().toISOString(),
       };
       writeJsonAtomic(path.join(stageDir, MPCOMPAT_META_FILE), meta);

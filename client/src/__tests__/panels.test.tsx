@@ -18,7 +18,8 @@ it('renders actions for eligible broken folders only', () => {
 it('renders the list editor and every export option', () => {
   const html = renderToStaticMarkup(
     <ModListsModal activeIds={['a']} catalogById={{}} modLists={[]}
-      onLoadList={vi.fn()} onToast={vi.fn()} onUpdateLists={vi.fn()} onClose={vi.fn()} />
+      onLoadList={vi.fn()} onSynced={vi.fn(async () => {})}
+      onToast={vi.fn()} onUpdateLists={vi.fn()} onClose={vi.fn()} />
   );
   for (const label of ['Import XML', 'Markdown + Steam Links', 'ModsConfig XML', 'Workshop IDs', 'Plain Text']) {
     expect(html).toContain(label);

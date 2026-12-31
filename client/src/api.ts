@@ -1,4 +1,5 @@
 import { runActivity } from './services/activity';
+import type { SyncListLocation, SyncListSubscription, SyncListJob, SyncListManifest } from '#shared';
 import type { LocalRemovalTarget, LocalRemovalPreview, LocalRemovalResponse } from '#shared';
 import { LibraryStream, localFetch } from './services/session';
 import type {
@@ -146,6 +147,20 @@ export const api = {
     ),
 
   listModLists: () => request<ModListEntry[]>('/api/modlists'),
+  listSyncSubscriptions: () => request<SyncListSubscription[]>('/api/synced-lists'),
+  saveSyncSubscription: (input: SyncListLocation & { id?: string }) =>
+    request<SyncListSubscription>('/api/synced-lists', { method: 'POST', body: JSON.stringify(input) }),
+  forgetSyncSubscription: (id: string) =>
+    request<{ ok: boolean }>('/api/synced-lists/' + encodeURIComponent(id), { method: 'DELETE' }),
+  exportSyncList: (name: string, activeIds: string[]) =>
+    request<SyncListManifest>('/api/synced-lists/export', { method: 'POST', body: JSON.stringify({ name, activeIds }) }),
+  previewSyncList: (id: string) =>
+    request<SyncListJob>('/api/synced-lists/preview', { method: 'POST', body: JSON.stringify({ id }) }),
+  applySyncList: (id: string) =>
+    request<SyncListJob>('/api/synced-lists/apply', { method: 'POST', body: JSON.stringify({ id }) }),
+  getSyncJob: (id: string) => request<SyncListJob>('/api/synced-lists/jobs/' + encodeURIComponent(id)),
+  cancelSyncJob: (id: string) =>
+    request<SyncListJob>('/api/synced-lists/cancel', { method: 'POST', body: JSON.stringify({ id }) }),
   listWorkshopPlan: (id: string) =>
     foreground<ModListWorkshopPlan>('Finding missing Workshop mods…', `/api/modlists/${encodeURIComponent(id)}/workshop`),
   createModList: (payload: {
@@ -253,6 +268,9 @@ export const api = {
     }),
   workshopSync: (signal?: AbortSignal) =>
     request<WorkshopSyncResponse>('/api/workshop/sync', { signal }),
+  launchDedicatedServer: () => foreground<{ ok: boolean }>('Opening dedicated server launcher…', '/api/actions/launch-dedicated-server', {
+    method: 'POST', body: JSON.stringify({}),
+  }),
   launchGame: (token: string) => foreground<{ ok: boolean; mode: string }>('Launching RimWorld…', '/api/actions/launch-game', {
     method: 'POST', body: JSON.stringify({ token }),
   }),

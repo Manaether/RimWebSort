@@ -607,6 +607,19 @@ export function useModManager() {
     setToast({ kind, text, scan: true });
   }, []);
   const refresh = useLibraryRefresh(loading || error ? null : settings, applyCatalog, showScanToast);
+  const loadSyncedDraft = useCallback(async (ids: string[], modKeys: string[]) => {
+    // The sync job verified all required files. Refresh sources and the catalog
+    // without resetting the saved baseline, profile or the draft's undo history.
+    const data = await api.bootstrap();
+    const installed = new Map<string, string | null>();
+    for (const mod of data.mods) {
+      installed.set(mod.packageIdLower, installed.has(mod.packageIdLower) ? null : mod.modKey);
+    }
+    if (ids.some((id, i) => installed.get(id) !== modKeys[i])) throw new Error('The library changed. Review the list again.');
+    applyCatalog(data);
+    setSettings(data.settings);
+    commitActiveIds(ids);
+  }, [applyCatalog, commitActiveIds]);
   const refreshAll = useCallback(() => runActivity('Rescanning mods and databases…', async () => {
     setToast(current => current?.scan ? null : current);
     const data = await refresh('manual');
@@ -714,6 +727,7 @@ export function useModManager() {
     rimSortDbStatus,
     settings,
     setSettings,
+    loadSyncedDraft,
     gitCheckout,
     bisect,
     setBisect,
